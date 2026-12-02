@@ -7,8 +7,31 @@
 (function (root) {
   'use strict';
 
+  function clean(v) { return String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim(); }
+
   function subjLabel(name) {
     return /^วิชา/.test(name) ? name : 'วิชา' + name;
+  }
+
+  /** รวมชื่อวิชาที่ขึ้นต้นเหมือนกันให้สั้นลง เช่น "วิชาลูกเสือ ปวช.1, ปวช.2, ปวช.3" */
+  function joinNames(subs) {
+    const names = subs.map(s => subjLabel(s.name));
+    if (names.length < 2) return names.join(', ');
+    const parts = names.map(n => n.split(' '));
+    const head = parts[0][0];
+    if (parts.every(p => p.length === 2 && p[0] === head)) return head + ' ' + parts.map(p => p[1]).join(', ');
+    return names.join(', ');
+  }
+
+  /** จัดกลุ่มรายวิชาตามค่าที่กำหนด แล้วย่อชื่อในแต่ละกลุ่ม */
+  function groupBy(subs, keyFn) {
+    const order = [], map = {};
+    subs.forEach(s => {
+      const k = keyFn(s) || '-';
+      if (!map[k]) { map[k] = []; order.push(k); }
+      map[k].push(s);
+    });
+    return order.map(k => [k, joinNames(map[k])]);
   }
 
   function evaluate(model, entries) {
@@ -116,14 +139,22 @@
       add(5, 'ครูแต่ละคนห้ามสอนมากกว่า 1 วิชาในช่วงเวลาเดียวกัน', true, c5, d5);
       add(6, 'ครูแต่ละคนห้ามสอนมากกว่า 1 กลุ่มเรียนในช่วงเวลาเดียวกัน', true, c6, d6);
     }
-    /* 7. ห้องไม่ซ้อน */
+    /* 7. ห้องไม่ซ้อน (วิชาเรียนรวมที่ใช้สถานที่เดียวกันพร้อมกัน นับเป็นกิจกรรมเดียว) */
     {
       let c = 0; const d = [];
       for (let r = 0; r < R; r++) for (let s = 0; s < S; s++) {
         const cell = rCells[r * S + s];
-        if (cell.length > 1) { c += cell.length - 1; d.push(`${rooms[r].name} ${fmtSlot(s)} มี ${cell.length} กิจกรรม`); }
+        if (cell.length <= 1) continue;
+        const openVenue = !!rooms[r].open;
+        let n = 0, joined = false;
+        cell.forEach(ei => {
+          const sub = subjects[entries[ei].subjectId];
+          if (openVenue && sub && sub.combined) { if (!joined) { joined = true; n++; } }
+          else n++;
+        });
+        if (n > 1) { c += n - 1; d.push(`${rooms[r].name} ${fmtSlot(s)} มี ${n} กิจกรรม`); }
       }
-      add(7, 'ห้องเรียนแต่ละห้อง ห้ามมีการใช้งานมากกว่า 1 กิจกรรมในช่วงเวลาเดียวกัน (นับวิชาเรียนรวมเป็นกิจกรรมเดียว)', true, c, d);
+      add(7, 'ห้องเรียนแต่ละห้อง ห้ามมีการใช้งานมากกว่า 1 กิจกรรมในช่วงเวลาเดียวกัน (นับวิชาเรียนรวมที่สถานที่เดียวกันเป็นกิจกรรมเดียว)', true, c, d);
     }
     /* 8. ห้องเดิมตลอดช่วงที่เรียนติดต่อกัน */
     {
@@ -173,9 +204,9 @@
         if (miss) { c += miss; d.push(`${gName(r.groupId)} วิชา ${sName(r.subjectId)} ไม่ตรงเวลาที่กำหนด ${miss} คาบ`); }
       });
       const label = fixedSubs.length
-        ? fixedSubs.map(s => `${subjLabel(s.name)} ต้องเรียน ${s.fixedText}`).join(' / ')
+        ? groupBy(fixedSubs, s => s.fixedText).map(([t, names]) => `${names} ต้องเรียน ${t} น.`).join(' / ')
         : 'วิชาที่กำหนดวันเวลาเรียน ต้องเรียนตามวันเวลาที่กำหนด (ไม่มีรายวิชาประเภทนี้)';
-      add(10, label + ' น.', true, c, d);
+      add(10, label, true, c, d);
     }
     {
       let c = 0; const d = [];
@@ -193,7 +224,7 @@
         }));
       });
       const label = combSubs.length
-        ? `${combSubs.map(s => subjLabel(s.name)).join(', ')} ต้องเรียนที่${combSubs.map(s => s.roomText.replace(/\(.*?\)/g, '')).join(', ')}พร้อมกันทุกห้อง`
+        ? groupBy(combSubs, s => clean(s.roomText.replace(/\(.*?\)/g, ''))).map(([r, names]) => `${names} ต้องเรียนที่${r}พร้อมกันทุกห้อง`).join(' / ')
         : 'วิชาเรียนรวม ต้องเรียนพร้อมกันทุกห้อง (ไม่มีรายวิชาประเภทนี้)';
       add(11, label, true, c, d);
     }
@@ -208,7 +239,7 @@
         });
       });
       const label = advSubs.length
-        ? `${advSubs.map(s => subjLabel(s.name)).join(', ')} ครูผู้สอนต้องเป็นครูที่ปรึกษาของห้องนั้นเท่านั้น`
+        ? `${joinNames(advSubs)} ครูผู้สอนต้องเป็นครูที่ปรึกษาของห้องนั้นเท่านั้น`
         : 'วิชาของครูที่ปรึกษา ครูผู้สอนต้องเป็นครูที่ปรึกษาของห้องนั้นเท่านั้น (ไม่มีรายวิชาประเภทนี้)';
       add(12, label, true, c, d);
     }

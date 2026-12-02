@@ -20,8 +20,15 @@
     lunchEnd: '13:00',
     softEnd: '17:00',      // ไม่ควรเรียนเกินเวลานี้
     dailyDepartments: null, // แผนกที่ครูต้องมีสอนทุกวัน (null = อัตโนมัติ)
+    scoutTime: 'พุธ 15.00-17.00', // เวลาเรียนลูกเสือ ใช้เมื่อไฟล์นำเข้าไม่ได้ระบุ (เว้นว่าง = ไม่ล็อกเวลา)
+    scoutLevels: 'ปวช.1',  // ระดับชั้นที่ต้องเรียนลูกเสือตามเวลาข้างบน (เว้นว่าง = ทุกระดับชั้น)
     timeLimit: 30          // วินาที
   };
+
+  /* วิชากิจกรรมที่ต้องเรียนรวมทุกห้องตามเวลาที่กำหนด */
+  const SCOUT_RE = /ลูกเสือ|เนตรนารี|ยุวกาชาด|ผู้บำเพ็ญ|ลกเสอ|เนตรนาร|ยวกาชาด/;
+  /* สถานที่โล่งที่รองรับหลายกลุ่มพร้อมกันได้ (นับเป็นกิจกรรมเดียว) */
+  const OPEN_VENUE_RE = /สนาม|ลาน|หอประชุม|โรงยิม|โรงพลศึกษา|อเนกประสงค์|เอนกประสงค์|field|ground|gym|hall|auditorium/i;
 
   /* ---------------- ข้อความ ---------------- */
   function clean(v) {
@@ -362,6 +369,18 @@
     return all;
   }
 
+  /** กลุ่มเหล่านี้อยู่ในระดับชั้นที่ระบุหรือไม่ (เว้นว่าง = ทุกระดับชั้น) */
+  function levelsMatch(groupIds, groups, spec) {
+    const toks = clean(spec).split(/[,;|]|\s+และ\s+/).map(normKey).filter(Boolean);
+    if (!toks.length) return true;
+    return groupIds.some(gi => {
+      const g = groups[gi];
+      if (!g) return false;
+      const lv = normKey(levelOfGroup(g)), nm = normKey(g.name);
+      return toks.some(t => lv === t || nm === t || (lv && tokenIn(lv, t)) || (nm && tokenIn(nm, t)));
+    });
+  }
+
   function toInt(v) {
     const m = clean(v).match(/\d+/);
     return m ? parseInt(m[0], 10) : 0;
@@ -428,10 +447,12 @@
     const rooms = rawRooms.map((r, i) => {
       const w = parseWindows(r.unavailable, D);
       if (!w.ok) warnings.push(`อ่านช่วงที่ใช้ไม่ได้ของ ${clean(r.name)} ไม่ได้บางส่วน: "${clean(r.unavailable)}"`);
+      const label = clean(r.name) + ' ' + clean(r.type);
       return {
         id: i, name: clean(r.name), type: clean(r.type),
         unavailText: isBlank(r.unavailable) ? '' : clean(r.unavailable),
-        unavail: windowsToSlots(w.windows, periods, D)
+        unavail: windowsToSlots(w.windows, periods, D),
+        open: OPEN_VENUE_RE.test(label) || OPEN_VENUE_RE.test(fold(label))
       };
     });
 
@@ -443,7 +464,13 @@
       const name = clean(s.name);
       const periodsN = toInt(s.periods);
       const roomSpec = clean(s.roomType);
-      const combined = truthy(s.combined) || /เรียนรวม|รวมกัน|พร้อมกันทุก/.test(roomSpec);
+      const isScout = SCOUT_RE.test(name) || SCOUT_RE.test(fold(name));
+      // วิชาลูกเสือต้องเรียนรวมทุกห้อง และเรียนตามเวลาที่กำหนด ถ้าไฟล์ไม่ได้ระบุให้ใช้ค่าตั้งต้น
+      const combined = truthy(s.combined) || /เรียนรวม|รวมกัน|พร้อมกันทุก/.test(roomSpec) || isScout;
+      const groupIds = resolveSubjectGroups(s.groups, groups, name);
+      if (isScout && isBlank(s.fixedTime) && !isBlank(st.scoutTime) && levelsMatch(groupIds, groups, st.scoutLevels)) {
+        s = Object.assign({}, s, { fixedTime: st.scoutTime });
+      }
       const roomIds = rooms.filter(r => roomMatches(roomSpec, r)).map(r => r.id);
       if (!roomIds.length) errors.push(`รายวิชา "${name}" ต้องใช้ห้องประเภท "${roomSpec || '-'}" แต่ไม่พบห้องประเภทนี้`);
       let fixedSlots = null;
@@ -458,7 +485,6 @@
       }
       const n = fixedSlots ? fixedSlots.length : periodsN;
       if (!n) { errors.push(`รายวิชา "${name}" ไม่ได้ระบุจำนวนคาบ`); }
-      const groupIds = resolveSubjectGroups(s.groups, groups, name);
       if (!groupIds.length) warnings.push(`รายวิชา "${name}" ไม่ตรงกับกลุ่มเรียนใด (คอลัมน์กลุ่มเรียน: "${clean(s.groups)}")`);
       const advisorOnly = /ที่ปรึกษา/.test(clean(s.teachers));
       const subj = {
@@ -518,7 +544,7 @@
   const api = {
     DAY_NAMES, DEFAULT_SETTINGS, clean, isBlank, normName, normKey,
     parseTime, fmtTime, parseWindows, buildPeriods, windowsToSlots,
-    resolveTeacherSpec, resolveSubjectGroups, expandRange, levelOfGroup,
+    resolveTeacherSpec, resolveSubjectGroups, expandRange, levelOfGroup, levelsMatch,
     roomMatches, compile, sizeLabel, defaultDailyDepartments, deptOf
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

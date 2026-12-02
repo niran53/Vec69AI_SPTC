@@ -103,6 +103,8 @@ function solve(model, opt, report) {
     const mk = (len, members, rooms_, fixedStart, subjectId) => {
       const b = {
         id: blocks.length, len, members, rooms: rooms_, subjectId,
+        // เรียนรวมในสถานที่โล่ง (เช่น สนาม) ใช้พร้อมกันหลายกลุ่มได้ นับเป็นกิจกรรมเดียว
+        shared: !!(subjects[subjectId] && subjects[subjectId].combined) && rooms_.length > 0 && rooms_.every(ri => rooms[ri] && rooms[ri].open),
         groups: members.map(m => pairs[m].groupId),
         fixed: fixedStart !== null, starts: fixedStart !== null ? [fixedStart] : getStarts(len),
         allStarts: fixedStart !== null ? [fixedStart] : getStarts(len),
@@ -148,6 +150,8 @@ function solve(model, opt, report) {
 
   /* ---------- สถานะ ---------- */
   const gOcc = new Int32Array(G * S), tOcc = new Int32Array(T * S), rOcc = new Int32Array(R * S);
+  // วิชาเรียนรวม (เช่น ลูกเสือ) ใช้สถานที่เดียวกันพร้อมกันได้ นับเป็นกิจกรรมเดียว จึงนับแยกจากการใช้ห้องแบบผูกขาด
+  const rShare = new Int32Array(R * S);
   const tUnav = new Uint8Array(T * S), rUnav = new Uint8Array(R * S);
   teachers.forEach((t, i) => t.unavail.forEach(s => { tUnav[i * S + s] = 1; }));
   rooms.forEach((r, i) => r.unavail.forEach(s => { rUnav[i * S + s] = 1; }));
@@ -174,7 +178,7 @@ function solve(model, opt, report) {
       const x = s + k;
       for (const g of b.groups) gOcc[g * S + x] = b.id;
       for (const t of tl) tOcc[t * S + x] = b.id;
-      rOcc[room * S + x] = b.id;
+      if (b.shared) rShare[room * S + x]++; else rOcc[room * S + x] = b.id;
     }
   }
   function unplace(b) {
@@ -186,16 +190,18 @@ function solve(model, opt, report) {
       const x = s + k;
       for (const g of b.groups) if (gOcc[g * S + x] === b.id) gOcc[g * S + x] = -1;
       for (const t of tl) if (tOcc[t * S + x] === b.id) tOcc[t * S + x] = -1;
-      if (rOcc[room * S + x] === b.id) rOcc[room * S + x] = -1;
+      if (b.shared) { if (rShare[room * S + x] > 0) rShare[room * S + x]--; }
+      else if (rOcc[room * S + x] === b.id) rOcc[room * S + x] = -1;
     }
     bStart[b.id] = -1; bRoom[b.id] = -1;
   }
-  function roomFree(room, s, len, self) {
+  function roomFree(room, s, len, self, shared) {
     for (let k = 0; k < len; k++) {
       const x = room * S + s + k;
       if (rUnav[x]) return false;
       const o = rOcc[x];
       if (o >= 0 && o !== self) return false;
+      if (!shared && rShare[x] > 0) return false;
     }
     return true;
   }
@@ -401,7 +407,12 @@ function solve(model, opt, report) {
           for (const r of order) {
             if (!roomStaticOk(r, s, b.len)) continue;
             const rc = new Set(); let rf = false;
-            for (let k = 0; k < b.len; k++) { const o = rOcc[r * S + s + k]; if (o >= 0 && !conf.has(o)) { if (blocks[o].fixed) rf = true; rc.add(o); } }
+            for (let k = 0; k < b.len; k++) {
+              const x = r * S + s + k;
+              if (!b.shared && rShare[x] > 0) { rf = true; break; }   // ชนกับกิจกรรมเรียนรวมที่ย้ายไม่ได้
+              const o = rOcc[x];
+              if (o >= 0 && !conf.has(o)) { if (blocks[o].fixed) rf = true; rc.add(o); }
+            }
             if (rf) continue;
             if (!rc.size) { roomPick = r; roomConf = rc; break; }
             if (!roomConf || rc.size < roomConf.size) { roomPick = r; roomConf = rc; }
@@ -464,6 +475,7 @@ function solve(model, opt, report) {
       for (let k = 0; k < b.len; k++) {
         const x = r * S + s + k;
         if (rUnav[x]) { ok = false; break; }
+        if (!b.shared && rShare[x] > 0) { ok = false; break; }
         const o = rOcc[x];
         if (o >= 0 && o !== self1 && o !== self2) { ok = false; break; }
       }
@@ -517,10 +529,10 @@ function solve(model, opt, report) {
     let rb = -1, rc = -1;
     if (okC) {
       // บล็อก b ไปตำแหน่ง c ก่อน แล้วค่อยหาห้องให้ c
-      rb = roomFree(cR, s, b.len, -1) && b.rooms.indexOf(cR) >= 0 ? cR : pickFreeRoom(b, s, -1, -1);
+      rb = roomFree(cR, s, b.len, -1, b.shared) && b.rooms.indexOf(cR) >= 0 ? cR : pickFreeRoom(b, s, -1, -1);
       if (rb >= 0) {
         place(b, s, rb);
-        rc = roomFree(oldR, oldS, c.len, -1) && c.rooms.indexOf(oldR) >= 0 ? oldR : pickFreeRoom(c, oldS, -1, -1);
+        rc = roomFree(oldR, oldS, c.len, -1, c.shared) && c.rooms.indexOf(oldR) >= 0 ? oldR : pickFreeRoom(c, oldS, -1, -1);
         unplace(b);
       }
     }
@@ -552,6 +564,7 @@ function solve(model, opt, report) {
       const x = s + k;
       for (const g of b.groups) { const o = gOcc[g * S + x]; if (o >= 0 && o !== b.id) conf.add(o); }
       for (const t of tl) { const o = tOcc[t * S + x]; if (o >= 0 && o !== b.id) conf.add(o); }
+      if (!b.shared && rShare[room * S + x] > 0) return false;
       const o = rOcc[room * S + x]; if (o >= 0 && o !== b.id) conf.add(o);
     }
     if (!conf.size || conf.size > 3) return false;
@@ -682,7 +695,7 @@ function solve(model, opt, report) {
     if (s < 0 || b.rooms.length < 2) return false;
     const oldR = bRoom[b.id];
     const r = b.rooms[rint(b.rooms.length)];
-    if (r === oldR || !roomFree(r, s, b.len, b.id)) return false;
+    if (r === oldR || !roomFree(r, s, b.len, b.id, b.shared)) return false;
     beginAff(); addAffBlock(b, s);
     const before = affSum(); snapshotAff();
     unplace(b); place(b, s, r);
@@ -738,7 +751,7 @@ function solve(model, opt, report) {
     blocks.forEach(b => { if (!b.fixed) b.starts = strict.late && b.coreStarts.length ? b.coreStarts : b.allStarts; });
     bStart = new Int32Array(blocks.length).fill(-1);
     bRoom = new Int32Array(blocks.length).fill(-1);
-    gOcc.fill(-1); tOcc.fill(-1); rOcc.fill(-1);
+    gOcc.fill(-1); tOcc.fill(-1); rOcc.fill(-1); rShare.fill(0);
     // สุ่มครูเริ่มต้นแบบกระจายภาระ
     const load = new Array(T).fill(0);
     pairs.forEach(pr => { if (pr.teachers.length === 1) load[pr.teachers[0]] += pr.req.periods; });
