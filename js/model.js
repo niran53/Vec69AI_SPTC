@@ -547,6 +547,18 @@
       });
     };
     dupCheck(teachers, 'ชื่อครู', 'ลบแถวที่ซ้ำ หรือเติมตัวเลขต่อท้ายให้ไม่ซ้ำ');
+    // ชื่อครูที่คล้ายกันมาก (ต่างแค่คำว่า ครู/อาจารย์ ช่องว่าง หรือวรรณยุกต์) อาจเป็นคนเดียวกันที่พิมพ์ต่างกัน
+    {
+      const simKey = (n) => fold(String(n).replace(/^(ครู|อาจารย์|อ\.|นาย|นางสาว|นาง)\s*/, ''));
+      const seen = new Map();
+      teachers.forEach(t => {
+        const k = simKey(t.name);
+        if (!k) return;
+        const prev = seen.get(k);
+        if (prev && normKey(prev) !== normKey(t.name)) warnings.push(`ชื่อครู "${prev}" กับ "${t.name}" คล้ายกันมาก อาจเป็นคนเดียวกัน แนะนำ: ถ้าเป็นคนเดียวกันให้แก้ชื่อให้ตรงกันแล้วลบแถวที่ซ้ำ`);
+        else if (!prev) seen.set(k, t.name);
+      });
+    }
     dupCheck(groups, 'กลุ่มเรียน', 'ลบแถวที่ซ้ำ หรือแก้ชื่อกลุ่มให้ไม่ซ้ำ เช่น ปวช.1/1 และ ปวช.1/2');
     dupCheck(rooms, 'ชื่อห้อง', 'ลบแถวที่ซ้ำ หรือแก้ชื่อห้องให้ไม่ซ้ำ');
     {
@@ -581,6 +593,41 @@
         const sl = Array.from(o.slots).sort((x, y) => x - y);
         const d = Math.floor(sl[0] / P), first = periods[sl[0] % P], last = periods[sl[sl.length - 1] % P];
         errors.push(`เวลาซ้อน: "${o.a}" และ "${o.b}" กำหนดเวลาเดียวกัน (${DAY_NAMES[d]} ${first.start}-${last.end}) ในกลุ่ม ${Array.from(o.groups).join(', ')} แนะนำ: เปลี่ยนเวลาเรียนที่กำหนดของวิชาใดวิชาหนึ่ง`);
+      });
+    }
+    // 3b) ครูชนกัน: ครูคนเดียวต้องสอนวิชาที่กำหนดเวลาไว้ ทับกันคนละวิชา/คนละกลุ่ม
+    {
+      const tUse = new Map();
+      const tClash = new Map();
+      reqs.forEach(r => {
+        if (!r.fixedSlots || r.teachers.length !== 1) return;
+        const t = r.teachers[0];
+        r.fixedSlots.forEach(x => {
+          const key = t + ':' + x;
+          const prev = tUse.get(key);
+          const me = r.combined ? 'c' + r.subjectId : 'r' + r.id;
+          if (prev && prev.me !== me) {
+            const k = t + '|' + prev.sid + '|' + r.subjectId;
+            const o = tClash.get(k) || { t, a: subjects[prev.sid].name, b: subjects[r.subjectId].name, slots: new Set() };
+            o.slots.add(x); tClash.set(k, o);
+          } else if (!prev) tUse.set(key, { me, sid: r.subjectId });
+        });
+      });
+      tClash.forEach(o => {
+        const sl = Array.from(o.slots).sort((x, y) => x - y);
+        const d = Math.floor(sl[0] / P);
+        errors.push(`ครูชนกัน: ${teachers[o.t].name} ต้องสอน "${o.a}" และ "${o.b}" ในเวลาเดียวกัน (${DAY_NAMES[d]} ${periods[sl[0] % P].start}-${periods[sl[sl.length - 1] % P].end}) แนะนำ: เปลี่ยนเวลาที่กำหนด หรือเพิ่มครูที่สอนแทนได้`);
+      });
+      // ครูไม่สะดวกตรงกับเวลาที่วิชาถูกล็อกไว้
+      const warned = new Set();
+      reqs.forEach(r => {
+        if (!r.fixedSlots || r.teachers.length !== 1) return;
+        const t = teachers[r.teachers[0]];
+        const un = new Set(t.unavail);
+        if (r.fixedSlots.some(x => un.has(x)) && !warned.has(t.id + '|' + r.subjectId)) {
+          warned.add(t.id + '|' + r.subjectId);
+          warnings.push(`${t.name} แจ้งไม่สะดวกในเวลาที่วิชา "${subjects[r.subjectId].name}" ถูกกำหนดไว้ แนะนำ: ตรวจเวลาไม่สะดวกของครู หรือเปลี่ยนเวลาเรียน`);
+        }
       });
     }
     // 4) ห้องไม่พอ: ความต้องการคาบของแต่ละประเภทห้อง เทียบกับคาบว่างของห้องประเภทนั้น

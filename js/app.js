@@ -167,8 +167,9 @@
       });
       h += `<td class="del"><button type="button" data-del="${i}" aria-label="ลบแถว ${i + 1}">${ICONS.del}</button></td></tr>`;
     });
-    h += `</tbody></table></div><div class="editor-foot"><button type="button" class="btn btn-secondary btn-sm" id="addRowBtn">${ADD_LABEL[key]}</button><span class="hint">${rows.length} รายการ</span></div>`;
+    h += `</tbody></table></div><div class="editor-foot"><button type="button" class="btn btn-secondary btn-sm" id="addRowBtn">${ADD_LABEL[key]}</button><span class="hint">${rows.length} รายการ</span><span class="dup-note" id="dupNote" aria-live="polite"></span></div>`;
     box.innerHTML = h;
+    markDuplicates();
   }
 
   function renderSettingsForm(box) {
@@ -191,6 +192,47 @@
     </div><p class="hint" style="margin-top:12px">ค่าเริ่มต้นตามโจทย์: คาบละ 60 นาที เริ่ม 08.00 จัดได้ถึง 20.00 พักเที่ยง 12.00-13.00 ไม่ควรเรียนเกิน 17.00 น. วิชาลูกเสือทุกระดับชั้น (ปวช.1-3) เรียนรวมที่สนาม วันพุธ 15.00-17.00</p>`;
   }
 
+  /* ---------- ตรวจชื่อซ้ำแบบทันทีในตารางแก้ไข ---------- */
+  const nkey = (v) => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+  function markDuplicates() {
+    const key = state.tab;
+    const note = $('#dupNote');
+    if (!['teachers', 'groups', 'rooms'].includes(key)) { if (note) note.textContent = ''; return; }
+    const rows = state.dataset[key] || [];
+    const pos = new Map();
+    rows.forEach((r, i) => { const k = nkey(r.name); if (!k) return; if (!pos.has(k)) pos.set(k, []); pos.get(k).push(i + 1); });
+    let dupRows = 0;
+    $$('#dataEditor tbody tr[data-i]').forEach(tr => {
+      const i = +tr.dataset.i, inp = tr.querySelector('input[data-f="name"]');
+      if (!inp) return;
+      const same = pos.get(nkey(rows[i] && rows[i].name)) || [];
+      const empty = !nkey(rows[i] && rows[i].name);
+      const dup = same.length > 1;
+      tr.classList.toggle('dup', dup);
+      inp.classList.toggle('invalid', dup || empty);
+      inp.setAttribute('aria-invalid', String(dup || empty));
+      inp.title = dup ? `ชื่อซ้ำกับแถวที่ ${same.filter(n => n !== i + 1).join(', ')}` : (empty ? 'ยังไม่ได้ใส่ชื่อ' : '');
+      if (dup) dupRows++;
+    });
+    if (note) note.textContent = dupRows ? `พบชื่อซ้ำ ${dupRows} แถว (แถวสีแดง) แก้ชื่อหรือลบแถวที่ซ้ำ` : '';
+  }
+
+  /* ---------- อ้างอิงชื่อ: ใช้ตอนเปลี่ยนชื่อหรือลบ ---------- */
+  const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function nameRe(name) { return new RegExp('(^|[^\\u0E00-\\u0E7Fa-zA-Z0-9])' + escRe(name) + '(?![\\u0E00-\\u0E7Fa-zA-Z0-9/])', 'g'); }
+  function findRefs(kind, name) {
+    const ds = state.dataset, out = [];
+    if (!name || !String(name).trim()) return out;
+    const re = () => nameRe(String(name).trim());
+    if (kind === 'teachers') {
+      (ds.subjects || []).forEach(r => { if (re().test(r.teachers || '')) out.push({ list: 'subjects', row: r, f: 'teachers' }); });
+      (ds.groups || []).forEach(r => { if (re().test(r.advisor || '')) out.push({ list: 'groups', row: r, f: 'advisor' }); });
+    } else if (kind === 'groups') {
+      (ds.subjects || []).forEach(r => { if (re().test(r.groups || '')) out.push({ list: 'subjects', row: r, f: 'groups' }); });
+    }
+    return out;
+  }
+
   function bindEditor() {
     const box = $('#dataEditor');
     box.addEventListener('input', (e) => {
@@ -199,6 +241,7 @@
         const i = +t.closest('tr').dataset.i;
         state.dataset[state.tab][i][t.dataset.f] = t.value;
         state.datasetId = null;
+        if (t.dataset.f === 'name') markDuplicates();
         onEdit();
       } else if (t.dataset.s !== undefined) {
         state.dataset.settings = state.dataset.settings || {};
@@ -208,9 +251,35 @@
         onEdit();
       }
     });
+    // เปลี่ยนชื่อครู/กลุ่ม: เสนอแก้ชื่อในรายวิชาและครูที่ปรึกษาให้ตรงกัน
+    box.addEventListener('focusin', (e) => { const t = e.target; if (t.dataset.f === 'name') t.dataset.old = t.value; });
+    box.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.dataset.f !== 'name' || !['teachers', 'groups'].includes(state.tab)) return;
+      const oldName = (t.dataset.old || '').trim(), newName = t.value.trim();
+      t.dataset.old = t.value;
+      if (!oldName || !newName || oldName === newName) return;
+      // ถ้ายังมีแถวอื่นใช้ชื่อเดิมอยู่ ไม่ต้องเปลี่ยนตาม
+      if ((state.dataset[state.tab] || []).some(r => (r.name || '').trim() === oldName)) return;
+      const refs = findRefs(state.tab, oldName);
+      if (!refs.length) return;
+      const nSub = refs.filter(r => r.list === 'subjects').length, nGrp = refs.filter(r => r.list === 'groups').length;
+      const where = [nSub ? `รายวิชา ${nSub} รายการ` : '', nGrp ? `ครูที่ปรึกษา ${nGrp} กลุ่ม` : ''].filter(Boolean).join(' และ ');
+      if (!window.confirm(`เปลี่ยนชื่อ "${oldName}" เป็น "${newName}" ใน${where}ด้วยหรือไม่`)) return;
+      refs.forEach(r => { r.row[r.f] = String(r.row[r.f]).replace(nameRe(oldName), (m, pre) => pre + newName); });
+      saveDataset(); recompile();
+      toast(`เปลี่ยนชื่อใน${where}แล้ว`, 'ok');
+    });
     box.addEventListener('click', (e) => {
       const del = e.target.closest('[data-del]');
       if (del) {
+        const row = state.dataset[state.tab][+del.dataset.del] || {};
+        const delIdx = +del.dataset.del;
+        const stillUsed = (state.dataset[state.tab] || []).some((r, i) => i !== delIdx && nkey(r.name) === nkey(row.name));
+        const refs = ['teachers', 'groups'].includes(state.tab) && !stillUsed ? findRefs(state.tab, row.name) : [];
+        const label = (row.name || '').trim() || `แถวที่ ${+del.dataset.del + 1}`;
+        const msg = refs.length ? `ลบ "${label}" ใช่หรือไม่\nชื่อนี้ยังถูกใช้ใน ${refs.length} รายการ (รายวิชา/ครูที่ปรึกษา) หลังลบต้องแก้รายการเหล่านั้นด้วย` : `ลบ "${label}" ใช่หรือไม่`;
+        if (!window.confirm(msg)) return;
         state.dataset[state.tab].splice(+del.dataset.del, 1);
         saveDataset(); recompile(); renderEditor();
         return;

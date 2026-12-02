@@ -513,3 +513,7 @@ table.simple th { background: var(--paper); }
 .bar.hot > span { background: var(--accent); }
 .pct { display: inline-block; width: 40px; text-align: right; font-size: .85rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
+/* ชื่อซ้ำในตารางแก้ไข */
+.edit-table tr.dup td { background: var(--bad-soft); }
+.edit-table input.invalid { border-color: var(--bad); background: #fff; }
+.dup-note { color: var(--bad); font-size: .9rem; font-weight: 500; }

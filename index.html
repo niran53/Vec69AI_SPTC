@@ -69,7 +69,8 @@
               <span class="hint">กดเพื่อนำเข้าทันที หรือดาวน์โหลดไปใช้เป็นไฟล์แม่แบบ</span>
             </div>
             <div class="sample-list">
-              <div class="sample"><button type="button" class="btn btn-secondary btn-sm" data-sample="samples/small.csv">ขนาดเล็ก</button><span>3 กลุ่ม 5 ครู (CSV)</span><a href="samples/small.csv" download="ตัวอย่าง-ขนาดเล็ก.csv">ดาวน์โหลด</a></div>
+              <div class="sample"><button type="button" class="btn btn-secondary btn-sm" data-sample="samples/small.txt">ขนาดเล็ก</button><span>3 กลุ่ม 5 ครู (ข้อความตามโจทย์)</span><a href="samples/small.txt" download="ตัวอย่าง-ขนาดเล็ก.txt">ดาวน์โหลด</a></div>
+              <div class="sample"><button type="button" class="btn btn-secondary btn-sm" data-sample="samples/small.csv">แม่แบบ CSV</button><span>ข้อมูลชุดเล็กแบบตาราง ใช้เป็นแม่แบบกรอกข้อมูลใหม่</span><a href="samples/small.csv" download="แม่แบบข้อมูล.csv">ดาวน์โหลด</a></div>
               <div class="sample"><button type="button" class="btn btn-secondary btn-sm" data-sample="samples/medium.docx">ขนาดกลาง</button><span>6 กลุ่ม 10 ครู (Word)</span><a href="samples/medium.docx" download="ตัวอย่าง-ขนาดกลาง.docx">ดาวน์โหลด</a></div>
               <div class="sample"><button type="button" class="btn btn-secondary btn-sm" data-sample="samples/large.docx">ขนาดใหญ่</button><span>9 กลุ่ม 15 ครู (Word)</span><a href="samples/large.docx" download="ตัวอย่าง-ขนาดใหญ่.docx">ดาวน์โหลด</a></div>
             </div>
@@ -343,8 +344,10 @@
           <li><strong>เวลาซ้อน</strong> วิชาที่กำหนดเวลาไว้ทับกันในกลุ่มเดียวกัน</li>
           <li><strong>ห้องไม่พอ</strong> จำนวนคาบที่ต้องใช้ห้องแต่ละประเภท มากกว่าคาบที่ห้องว่างให้ใช้</li>
           <li><strong>ช่องว่าง</strong> ไม่ระบุจำนวนคาบ ประเภทห้อง ครูที่ปรึกษา หรืออ้างถึงครู/ห้องที่ไม่มีในข้อมูล</li>
+          <li><strong>ครูชนกัน</strong> ครูคนเดียวต้องสอนวิชาที่ล็อกเวลาไว้ทับกัน หรือชื่อครูคล้ายกันมากจนอาจเป็นคนเดียวกัน (เช่น ครูภาคิน กับ ภาคิน)</li>
           <li><strong>ภาระเกิน</strong> กลุ่มหรือครูที่มีคาบมากกว่าเวลาที่จัดได้ทั้งสัปดาห์</li>
         </ul>
+        <p>แก้ไข เพิ่ม หรือลบข้อมูลได้ในตารางด้านล่างหน้านำเข้า แถวที่ชื่อซ้ำจะเป็นสีแดงทันที เมื่อเปลี่ยนชื่อครูหรือกลุ่มเรียน ระบบจะถามว่าจะเปลี่ยนชื่อในรายวิชาและครูที่ปรึกษาให้ตรงกันด้วยหรือไม่ และก่อนลบจะเตือนถ้าชื่อนั้นยังถูกใช้อยู่</p>
         <p>ข้อความสีแดงต้องแก้ก่อนจึงจะจัดตารางได้ สีเหลืองเป็นคำเตือน จัดต่อได้</p>
 
         <h3 id="g-run">การจัดตาราง</h3>
