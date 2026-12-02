@@ -26,7 +26,12 @@
     entries.forEach((e, ei) => {
       for (let k = 0; k < e.len; k++) {
         const s = e.day * model.P + e.start + k;
-        if (idx.room[e.roomId]) idx.room[e.roomId][s] = { ei, e };
+        if (idx.room[e.roomId]) {
+          // สถานที่โล่ง (สนาม) มีหลายกิจกรรมพร้อมกันได้ เก็บไว้ทุกรายการ ไม่ทับกัน
+          const cur = idx.room[e.roomId][s];
+          if (cur && cur.ei !== ei) cur.all.push(e);
+          else if (!cur) idx.room[e.roomId][s] = { ei, e, all: [e] };
+        }
         e.members.forEach(m => {
           if (idx.group[m.groupId]) idx.group[m.groupId][s] = { ei, e, m };
           if (m.teacherId >= 0 && idx.teacher[m.teacherId]) {
@@ -58,9 +63,18 @@
       const t = model.teachers[c.m.teacherId];
       return [subName, t ? t.name : '-', room ? room.name : ''];
     }
-    const ts = Array.from(new Set(c.e.members.map(m => m.teacherId))).map(t => model.teachers[t] ? model.teachers[t].name : '-').join(', ');
-    const gs = c.e.members.map(m => model.groups[m.groupId].name).join(', ');
-    return [subName, ts, gs];
+    const list = c.all && c.all.length ? c.all : [c.e];
+    const subNames = Array.from(new Set(list.map(e => { const sb = model.subjects[e.subjectId]; return sb.code ? `${sb.code} ${sb.name}` : sb.name; })));
+    const mem = list.flatMap(e => e.members);
+    const ts = Array.from(new Set(mem.map(m => m.teacherId))).map(t => model.teachers[t] ? model.teachers[t].name : '-').join(', ');
+    const gs = mem.map(m => model.groups[m.groupId].name).join(', ');
+    // ย่อชื่อที่ต่างกันแค่ระดับชั้น เช่น "วิชาลูกเสือ ปวช.1, ปวช.2, ปวช.3"
+    let label = subNames.join(', ');
+    if (subNames.length > 1) {
+      const parts = subNames.map(n => { const m = n.match(/^(.*?)\s*((?:ปวช|ปวส|ม)\.?\s*\d+(?:\/\d+)?)$/); return m ? [m[1], m[2]] : null; });
+      if (parts.every(x => x && x[0] === parts[0][0])) label = parts[0][0] + ' ' + parts.map(x => x[1]).join(', ');
+    }
+    return [label, ts, gs];
   }
 
   function grid(model, idx, view, id) {
@@ -99,6 +113,16 @@
       const c = arr[s];
       if (!c) continue;
       total++;
+      if (view === 'room' && c.all && c.all.length > 1) {
+        // หลายกิจกรรมพร้อมกันในสถานที่โล่ง: สรุปแยกตามแต่ละวิชา
+        c.all.forEach(e => {
+          const l = cellLines(model, view, { e, all: [e] });
+          const key = e.subjectId + '|' + l[1] + '|' + l[2];
+          if (!agg.has(key)) agg.set(key, { subjectId: e.subjectId, l1: l[1], l2: l[2], rooms: new Set(), count: 0 });
+          agg.get(key).count++;
+        });
+        continue;
+      }
       const lines = cellLines(model, view, c);
       const key = c.e.subjectId + '|' + lines[1] + '|' + (view === 'room' ? lines[2] : '');
       if (!agg.has(key)) agg.set(key, { subjectId: c.e.subjectId, l1: lines[1], l2: view === 'room' ? lines[2] : '', rooms: new Set(), count: 0 });
