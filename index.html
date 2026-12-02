@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ระบบจัดตารางสอนอัตโนมัติ แผนกวิชาคอมพิวเตอร์">
+  <meta name="theme-color" content="#1F6F78">
+  <title>ระบบจัดตารางสอนอัตโนมัติ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600&family=Bai+Jamjuree:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231F6F78'/%3E%3Cpath d='M8 10h16M8 16h16M8 22h10M14 7v18' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body>
+  <a class="skip-link" href="#main">ข้ามไปยังเนื้อหา</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/import" aria-label="หน้าแรก ระบบจัดตารางสอนอัตโนมัติ">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M8 10h16M8 16h16M8 22h10M14 7v18"/></svg>
+        <span class="brand-text">
+          <strong>จัดตารางสอนอัตโนมัติ</strong>
+          <small id="brandTerm">ภาคเรียนที่ 1/2569</small>
+        </span>
+      </a>
+
+      <nav class="steps" aria-label="ขั้นตอนการใช้งาน">
+        <a href="#/import" data-route="import" class="step"><span class="step-no">1</span><span class="step-label">นำเข้าข้อมูล</span></a>
+        <a href="#/schedule" data-route="schedule" class="step"><span class="step-no">2</span><span class="step-label">จัดตาราง</span></a>
+        <a href="#/results" data-route="results" class="step"><span class="step-no">3</span><span class="step-label">ผลลัพธ์</span></a>
+      </nav>
+
+      <div class="top-actions">
+        <button type="button" class="db-pill" id="dbStatusBtn" title="ตั้งค่าการเชื่อมต่อฐานข้อมูล">
+          <span class="dot" id="dbDot"></span><span id="dbStatusText">ฐานข้อมูล</span>
+        </button>
+        <button type="button" class="btn btn-guide" id="guideBtn" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8v.2"/></svg>
+          <span>คู่มือการใช้งาน</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+
+    <!-- ===================== หน้า 1 : นำเข้าข้อมูล ===================== -->
+    <section class="page" id="page-import" data-page="import" aria-labelledby="h-import">
+      <div class="page-head">
+        <div>
+          <h1 id="h-import">นำเข้าข้อมูล</h1>
+          <p class="lead">เลือกไฟล์ข้อมูลครู กลุ่มเรียน ห้องเรียน และรายวิชา ระบบอ่านได้ทั้ง CSV, Excel, JSON และ PDF เลือกหลายไฟล์พร้อมกันได้</p>
+        </div>
+      </div>
+
+      <div class="import-grid">
+        <div class="panel">
+          <label class="dropzone" id="dropzone" for="fileInput">
+            <input type="file" id="fileInput" multiple accept=".csv,.tsv,.xlsx,.xls,.xlsm,.ods,.json,.pdf,.txt">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 34h-3a8 8 0 0 1-1-15.9A12 12 0 0 1 33.3 15 9.5 9.5 0 0 1 37 34h-3"/><path d="M24 40V22m-7 7 7-7 7 7"/></svg>
+            <span class="dz-title">ลากไฟล์มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์</span>
+            <span class="dz-sub">รองรับ .csv .xlsx .xls .json .pdf .txt</span>
+          </label>
+          <div class="import-options">
+            <label class="check"><input type="checkbox" id="mergeMode"> รวมกับข้อมูลเดิม (ไม่ล้างข้อมูลที่มีอยู่)</label>
+            <button type="button" class="btn btn-ghost btn-sm" id="clearDataBtn">ล้างข้อมูลทั้งหมด</button>
+          </div>
+          <ul class="file-list" id="fileList" aria-live="polite"></ul>
+        </div>
+
+        <div class="panel summary-panel">
+          <div class="summary-head">
+            <h2>สรุปข้อมูล</h2>
+            <span class="size-badge" id="sizeBadge" hidden></span>
+          </div>
+          <dl class="counts" id="counts">
+            <div><dt>ครูผู้สอน</dt><dd data-count="teachers">0</dd></div>
+            <div><dt>กลุ่มเรียน</dt><dd data-count="groups">0</dd></div>
+            <div><dt>ห้องเรียน</dt><dd data-count="rooms">0</dd></div>
+            <div><dt>รายวิชา</dt><dd data-count="subjects">0</dd></div>
+          </dl>
+          <div class="validation" id="validation" aria-live="polite"></div>
+          <button type="button" class="btn btn-primary btn-block" id="toScheduleBtn" disabled>ไปขั้นตอนจัดตาราง</button>
+        </div>
+      </div>
+
+      <div class="panel data-panel">
+        <div class="data-head">
+          <div class="tabs" role="tablist" aria-label="ประเภทข้อมูล" id="dataTabs">
+            <button role="tab" type="button" data-tab="teachers" aria-selected="true">ครูผู้สอน</button>
+            <button role="tab" type="button" data-tab="groups" aria-selected="false">กลุ่มเรียน</button>
+            <button role="tab" type="button" data-tab="rooms" aria-selected="false">ห้องเรียน</button>
+            <button role="tab" type="button" data-tab="subjects" aria-selected="false">รายวิชา</button>
+            <button role="tab" type="button" data-tab="settings" aria-selected="false">ตั้งค่าเวลาเรียน</button>
+          </div>
+          <p class="hint">ตรวจสอบและแก้ไขข้อมูลที่อ่านได้ในตารางด้านล่างได้ทันที</p>
+        </div>
+        <div id="dataEditor" class="data-editor"></div>
+      </div>
+
+      <div class="panel db-panel">
+        <div class="db-panel-head">
+          <h2>บันทึกชุดข้อมูล</h2>
+          <p class="hint" id="dbModeHint"></p>
+        </div>
+        <form class="save-row" id="saveDatasetForm">
+          <label class="field grow">
+            <span>ชื่อชุดข้อมูล</span>
+            <input type="text" id="datasetName" placeholder="เช่น แผนกคอมพิวเตอร์ 1/2569 ขนาดเล็ก" required>
+          </label>
+          <label class="field">
+            <span>ขนาดข้อมูล</span>
+            <select id="datasetSize">
+              <option value="">อัตโนมัติ</option>
+              <option value="เล็ก">เล็ก</option>
+              <option value="กลาง">กลาง</option>
+              <option value="ใหญ่">ใหญ่</option>
+            </select>
+          </label>
+          <button type="submit" class="btn btn-secondary">บันทึกชุดข้อมูล</button>
+        </form>
+        <div class="saved-list" id="savedDatasets"></div>
+      </div>
+    </section>
+
+    <!-- ===================== หน้า 2 : จัดตาราง ===================== -->
+    <section class="page" id="page-schedule" data-page="schedule" aria-labelledby="h-schedule" hidden>
+      <div class="page-head">
+        <div>
+          <h1 id="h-schedule">จัดตาราง</h1>
+          <p class="lead">กดเริ่มเพื่อให้ระบบจัดตารางตามเงื่อนไขทั้ง 21 ข้อ ระหว่างทำงานดูสถานะและเวลาที่ใช้ได้ด้านล่าง</p>
+        </div>
+      </div>
+
+      <div class="schedule-grid">
+        <div class="panel run-panel">
+          <div class="run-top">
+            <div class="status-block">
+              <span class="status-badge" id="runStatus" data-state="idle">พร้อมเริ่ม</span>
+              <div class="timer" id="runTimer" aria-live="off">00:00.0</div>
+              <p class="phase" id="runPhase">ยังไม่ได้เริ่มจัดตาราง</p>
+            </div>
+            <div class="run-buttons" role="group" aria-label="ควบคุมการจัดตาราง">
+              <button type="button" class="btn btn-primary btn-lg" id="startBtn">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"/></svg>เริ่ม
+              </button>
+              <button type="button" class="btn btn-danger-ghost btn-lg" id="cancelBtn" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></svg>ยกเลิก
+              </button>
+              <button type="button" class="btn btn-secondary btn-lg" id="retryBtn" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5v3.5h-3.5"/></svg>ลองใหม่
+              </button>
+              <button type="button" class="btn btn-ghost btn-lg" id="viewBtn" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 10h17M9 10v9"/></svg>เปิดดูผล
+              </button>
+            </div>
+          </div>
+
+          <div class="progress" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+          <div class="progress-grid" id="progressGrid" aria-hidden="true"></div>
+
+          <dl class="run-stats">
+            <div><dt>คาบเรียนที่วางแล้ว</dt><dd id="statPlaced">-</dd></div>
+            <div><dt>คะแนนการละเมิดที่ดีที่สุด</dt><dd id="statBest">-</dd></div>
+            <div><dt>จำนวนรอบค้นหา</dt><dd id="statIter">-</dd></div>
+            <div><dt>เวลาที่ใช้</dt><dd id="statTime">-</dd></div>
+          </dl>
+          <ol class="run-log" id="runLog" aria-live="polite"></ol>
+        </div>
+
+        <aside class="panel side-panel">
+          <h2>ข้อมูลที่ใช้จัด</h2>
+          <dl class="mini-counts" id="scheduleCounts"></dl>
+          <div class="validation compact" id="scheduleValidation"></div>
+          <h2 class="mt">ตัวเลือก</h2>
+          <label class="field">
+            <span>เวลาค้นหาสูงสุด</span>
+            <select id="timeLimit">
+              <option value="10">10 วินาที</option>
+              <option value="30" selected>30 วินาที</option>
+              <option value="60">1 นาที</option>
+              <option value="120">2 นาที</option>
+              <option value="300">5 นาที</option>
+            </select>
+          </label>
+          <p class="hint">ระบบจะหยุดเองทันทีเมื่อได้ตารางที่ไม่ละเมิดเงื่อนไข ข้อมูลขนาดใหญ่ควรเลือกเวลาให้นานขึ้น</p>
+        </aside>
+      </div>
+
+      <div class="panel" id="runResultPanel" hidden>
+        <div class="result-summary" id="runResultSummary"></div>
+        <div id="runReport"></div>
+      </div>
+    </section>
+
+    <!-- ===================== หน้า 3 : ผลลัพธ์ ===================== -->
+    <section class="page" id="page-results" data-page="results" aria-labelledby="h-results" hidden>
+      <div class="page-head">
+        <div>
+          <h1 id="h-results">ผลลัพธ์ตาราง</h1>
+          <p class="lead" id="resultsLead">ยังไม่มีผลการจัดตาราง</p>
+        </div>
+        <div class="export-all" id="exportAll">
+          <span class="export-label">ส่งออกทั้งหมด</span>
+          <button type="button" class="btn btn-primary btn-sm" data-export-all="pdf">PDF</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-export-all="xlsx">Excel</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-export-all="csv">CSV</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-export-all="json">JSON</button>
+        </div>
+      </div>
+
+      <div class="results-empty panel" id="resultsEmpty">
+        <p>ยังไม่มีตารางให้แสดง นำเข้าข้อมูลแล้วไปที่ขั้นตอนจัดตารางเพื่อสร้างตาราง</p>
+        <a class="btn btn-primary" href="#/schedule">ไปขั้นตอนจัดตาราง</a>
+      </div>
+
+      <div id="resultsBody" hidden>
+        <div class="results-toolbar">
+          <div class="tabs" role="tablist" aria-label="ประเภทตาราง" id="viewTabs">
+            <button role="tab" type="button" data-view="teacher" aria-selected="true">ตารางสอนครู</button>
+            <button role="tab" type="button" data-view="group" aria-selected="false">ตารางเรียนนักเรียน</button>
+            <button role="tab" type="button" data-view="room" aria-selected="false">ตารางการใช้ห้อง</button>
+            <button role="tab" type="button" data-view="report" aria-selected="false">ผลตรวจเงื่อนไข</button>
+          </div>
+          <div class="scope-row">
+            <label class="field inline">
+              <span>ขอบเขตการส่งออกทั้งหมด</span>
+              <select id="exportScope">
+                <option value="view">เฉพาะประเภทที่เลือก</option>
+                <option value="all">ทุกตาราง (ครู นักเรียน ห้อง)</option>
+              </select>
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" id="saveResultBtn">บันทึกผลลงฐานข้อมูล</button>
+          </div>
+        </div>
+        <div class="chips" id="entityChips" role="group" aria-label="เลือกรายการ"></div>
+        <div id="ttContainer" class="tt-container"></div>
+        <div class="panel history-panel" id="historyPanel">
+          <h2>ผลที่บันทึกไว้</h2>
+          <div class="saved-list" id="savedResults"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>ระบบจัดตารางสอนอัตโนมัติ แผนกวิชาคอมพิวเตอร์ ภาคเรียนที่ <span id="footTerm">1/2569</span></p>
+  </footer>
+
+  <!-- ===================== คู่มือการใช้งาน ===================== -->
+  <dialog class="modal" id="guideModal" aria-labelledby="guideTitle">
+    <div class="modal-head">
+      <h2 id="guideTitle">คู่มือการใช้งาน</h2>
+      <button type="button" class="icon-btn" data-close aria-label="ปิดคู่มือ"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="modal-body guide">
+      <nav class="guide-toc" aria-label="หัวข้อคู่มือ">
+        <a href="#g-start">เริ่มต้นใช้งาน</a>
+        <a href="#g-files">รูปแบบไฟล์นำเข้า</a>
+        <a href="#g-run">การจัดตาราง</a>
+        <a href="#g-result">ผลลัพธ์และการส่งออก</a>
+        <a href="#g-rules">เงื่อนไขที่ตรวจ</a>
+        <a href="#g-db">ฐานข้อมูล</a>
+      </nav>
+      <article>
+        <h3 id="g-start">เริ่มต้นใช้งาน</h3>
+        <ol class="guide-steps">
+          <li><strong>นำเข้าข้อมูล</strong> เลือกไฟล์ข้อมูลหนึ่งไฟล์หรือหลายไฟล์ ระบบจะอ่านครู กลุ่มเรียน ห้องเรียน และรายวิชาให้อัตโนมัติ แล้วแสดงในตารางให้ตรวจและแก้ไขได้</li>
+          <li><strong>ตรวจสอบข้อมูล</strong> ดูกล่องสรุปด้านขวา ถ้ามีข้อความสีแดงต้องแก้ไขก่อน ส่วนสีเหลืองเป็นคำเตือนที่จัดตารางต่อได้</li>
+          <li><strong>จัดตาราง</strong> กดปุ่ม เริ่ม ระบบจะแสดงสถานะและเวลาที่ใช้ กด ยกเลิก เพื่อหยุด หรือ ลองใหม่ เพื่อสร้างตารางแบบใหม่</li>
+          <li><strong>ดูผลและส่งออก</strong> กด เปิดดูผล เพื่อดูตารางสอนครู ตารางเรียน และตารางการใช้ห้อง แล้วส่งออกเป็น PDF, Excel, CSV หรือ JSON</li>
+        </ol>
+
+        <h3 id="g-files">รูปแบบไฟล์นำเข้า</h3>
+        <p>ระบบอ่านได้สองแบบ และใช้ปนกันในไฟล์เดียวได้</p>
+        <h4>แบบตารางมีหัวคอลัมน์ (CSV, Excel, PDF ที่เป็นตาราง)</h4>
+        <p>แยกเป็นหลายชีต หรือหลายช่วงในชีตเดียวก็ได้ ระบบดูจากชื่อหัวคอลัมน์ เช่น</p>
+        <div class="table-wrap">
+          <table class="simple">
+            <thead><tr><th>ข้อมูล</th><th>หัวคอลัมน์ที่รู้จัก</th></tr></thead>
+            <tbody>
+              <tr><td>ครูผู้สอน</td><td>ชื่อครู, แผนก, วิชาที่สอน, เวลาไม่สะดวก</td></tr>
+              <tr><td>กลุ่มเรียน</td><td>ชั้นเรียน หรือ กลุ่มเรียน, ครูที่ปรึกษา</td></tr>
+              <tr><td>ห้องเรียน</td><td>ชื่อห้อง, ประเภท, ช่วงที่ใช้ไม่ได้</td></tr>
+              <tr><td>รายวิชา</td><td>ชื่อวิชา, ครูที่สอนได้, จำนวนคาบ, ห้องเรียน, เวลาเรียน, กลุ่มเรียน (ไม่ใส่ = ทุกกลุ่ม)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h4>แบบข้อความ ป้ายกำกับตามด้วยค่า (PDF, TXT)</h4>
+        <p>เช่น <code>ชื่อครู ครูภาคิน | วิชาที่สอน - | เวลาไม่สะดวก อังคาร 15.00-17.00</code> บรรทัดหัวข้อ <code>ครูแผนกวิชาคอมพิวเตอร์</code> จะกำหนดแผนกให้ครูที่อยู่ถัดไป</p>
+        <h4>JSON</h4>
+        <p>ใช้คีย์ <code>teachers</code>, <code>groups</code>, <code>rooms</code>, <code>subjects</code> หรือชื่อภาษาไทย เช่น <code>ครู</code>, <code>กลุ่มเรียน</code> ก็ได้</p>
+        <h4>วิธีเขียนค่าที่ระบบเข้าใจ</h4>
+        <ul>
+          <li>ช่วงเวลา: <code>อังคาร 15.00-17.00, ศุกร์ 13.00-17.00</code> หรือ <code>จันทร์-ศุกร์ 08.00-09.00</code> ถ้าไม่มีให้ใส่ <code>-</code></li>
+          <li>ครูหลายคน: <code>ครูภาคิน หรือ ครูณัฐวดี</code></li>
+          <li>ครูทั้งแผนก: <code>ครูแผนกคอมพิวเตอร์คนใดก็ได้</code></li>
+          <li>ครูที่ปรึกษาของแต่ละกลุ่ม: <code>ครูที่ปรึกษา</code></li>
+          <li>เรียนรวมทุกกลุ่ม: ใส่ <code>(เรียนรวม)</code> ต่อท้ายห้อง เช่น <code>สนาม(เรียนรวม)</code></li>
+        </ul>
+
+        <h3 id="g-run">การจัดตาราง</h3>
+        <ul>
+          <li><strong>เริ่ม</strong> เริ่มจัดตารางด้วยข้อมูลปัจจุบัน</li>
+          <li><strong>ยกเลิก</strong> หยุดการจัดตารางทันที</li>
+          <li><strong>ลองใหม่</strong> สร้างตารางใหม่ด้วยการสุ่มชุดใหม่ ได้ตารางที่ต่างจากเดิมแต่ยังผ่านเงื่อนไข</li>
+          <li><strong>เปิดดูผล</strong> ไปหน้าผลลัพธ์</li>
+        </ul>
+        <p>ระบบวางวิชาที่ล็อกเวลาไว้ก่อน (เช่น ลูกเสือ) แล้วจึงวางวิชาที่จัดยาก จากนั้นปรับย้ายคาบซ้ำหลายรอบจนไม่เหลือการละเมิด หรือจนครบเวลาที่กำหนด</p>
+
+        <h3 id="g-result">ผลลัพธ์และการส่งออก</h3>
+        <ul>
+          <li>ตารางสอนครู 1 คน ต่อ 1 ตาราง แสดงวัน เวลา คาบ ห้อง วิชา และกลุ่มเรียน</li>
+          <li>ตารางเรียน 1 กลุ่ม ต่อ 1 ตาราง แสดงวิชา ครูผู้สอน และห้อง</li>
+          <li>ตารางการใช้ห้อง 1 ห้อง ต่อ 1 ตาราง แสดงวิชา ครูผู้สอน และกลุ่มเรียน</li>
+          <li>ปุ่มบนการ์ดแต่ละใบส่งออกเฉพาะตารางนั้น ปุ่มส่งออกทั้งหมดด้านบนส่งออกหลายตารางในไฟล์เดียว (PDF หนึ่งหน้าต่อหนึ่งตาราง, Excel หนึ่งชีตต่อหนึ่งตาราง)</li>
+        </ul>
+
+        <h3 id="g-rules">เงื่อนไขที่ตรวจ</h3>
+        <p>ผลตรวจแสดงทุกข้อว่า ละเมิด ใช่ หรือ ไม่ และจำนวนครั้ง แบ่งเป็นเงื่อนไขบังคับ และเงื่อนไขที่ "ถ้าเป็นไปได้" กดที่แถวเพื่อดูรายละเอียดตำแหน่งที่ละเมิด</p>
+
+        <h3 id="g-db">ฐานข้อมูล</h3>
+        <p>เมื่อตั้งค่า Supabase แล้ว ระบบบันทึกชุดข้อมูลและผลการจัดตารางไว้บนฐานข้อมูล ถ้ายังไม่ตั้งค่า ข้อมูลจะเก็บไว้ในเบราว์เซอร์เครื่องนี้ กดปุ่มฐานข้อมูลที่มุมขวาบนเพื่อตั้งค่า</p>
+      </article>
+    </div>
+  </dialog>
+
+  <!-- ===================== ตั้งค่าฐานข้อมูล ===================== -->
+  <dialog class="modal modal-sm" id="dbModal" aria-labelledby="dbTitle">
+    <form method="dialog" id="dbForm">
+      <div class="modal-head">
+        <h2 id="dbTitle">เชื่อมต่อฐานข้อมูล Supabase</h2>
+        <button type="button" class="icon-btn" data-close aria-label="ปิด"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">ใส่ค่าจาก Supabase เมนู Project Settings แล้วเลือก API ค่าที่ใส่จะเก็บในเบราว์เซอร์นี้ (หรือกำหนดไว้ในไฟล์ js/config.js)</p>
+        <label class="field"><span>Project URL</span><input type="url" id="sbUrl" placeholder="https://xxxx.supabase.co"></label>
+        <label class="field"><span>anon public key</span><input type="text" id="sbKey" placeholder="eyJhbGciOi..."></label>
+        <p class="db-msg" id="dbMsg" aria-live="polite"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="dbDisconnect">ใช้การเก็บในเครื่อง</button>
+        <button type="button" class="btn btn-primary" id="dbConnect">ทดสอบและเชื่อมต่อ</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+  <div class="export-stage" id="exportStage" aria-hidden="true"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/model.js"></script>
+  <script src="js/parser.js"></script>
+  <script src="js/constraints.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
