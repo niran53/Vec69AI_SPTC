@@ -55,3 +55,11 @@ drop policy if exists "schedules_delete" on public.schedules;
 create policy "schedules_select" on public.schedules for select to anon, authenticated using (true);
 create policy "schedules_insert" on public.schedules for insert to anon, authenticated with check (true);
 create policy "schedules_delete" on public.schedules for delete to anon, authenticated using (true);
+
+-- -------------------------------------------------------------------------
+-- สิทธิ์ใช้งานตาราง (โปรเจกต์ Supabase รุ่นใหม่ไม่ให้สิทธิ์ anon อัตโนมัติ
+-- ถ้าไม่มีส่วนนี้ เว็บจะเจอ 401 / permission denied)
+-- -------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select, insert, delete on public.datasets  to anon, authenticated;
+grant select, insert, delete on public.schedules to anon, authenticated;

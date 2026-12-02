@@ -828,7 +828,7 @@ function solve(model, opt, report) {
           report({ phase: 'sa', elapsed: t - t0, iter: iterations, cost: Math.round(curCost), best: Math.round(best.cost), bestViol: Math.round(best.viol), limit: timeLimit, placed: blocks.length - blocks.filter(b => bStart[b.id] < 0).length, total: blocks.length, heat: heat() });
         }
         // หยุดก่อนเวลาเมื่อไม่มีการละเมิดและคุณภาพนิ่งแล้ว
-        if (best.viol === 0 && sinceImprove > Math.max(40000, blocks.length * 500) && t - t0 > 1200) break;
+        if (best.viol === 0 && sinceImprove > Math.max(40000, blocks.length * 500) && iterations > 1000000) break; // ใช้จำนวนรอบแทนเวลา ให้ seed เดิมได้ผลเดิมทุกเครื่อง
         if (best.viol === 0 && t - t0 > Math.min(timeLimit, 8000)) break;
       }
     }

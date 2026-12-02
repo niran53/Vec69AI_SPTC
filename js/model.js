@@ -530,6 +530,88 @@
       if (fixedLoad[i] > teachSlotsPerDay * D) errors.push(`ครู ${t.name} มีภาระสอน ${fixedLoad[i]} คาบ เกินจำนวนคาบที่จัดได้`);
     });
 
+    /* ---------- ตรวจความถูกต้องเพิ่มเติม พร้อมคำแนะนำ ---------- */
+    // 1) ชื่อซ้ำ (เทียบแบบไม่สนช่องว่าง/ตัวพิมพ์)
+    const dupCheck = (list, label, hint) => {
+      const seen = new Map();
+      list.forEach(x => {
+        const k = normKey(x.name);
+        if (!k) return;
+        seen.set(k, (seen.get(k) || 0) + 1);
+      });
+      seen.forEach((n, k) => {
+        if (n > 1) {
+          const nm = list.find(x => normKey(x.name) === k).name;
+          errors.push(`${label} "${nm}" ซ้ำกัน ${n} รายการ แนะนำ: ${hint}`);
+        }
+      });
+    };
+    dupCheck(teachers, 'ชื่อครู', 'ลบแถวที่ซ้ำ หรือเติมตัวเลขต่อท้ายให้ไม่ซ้ำ');
+    dupCheck(groups, 'กลุ่มเรียน', 'ลบแถวที่ซ้ำ หรือแก้ชื่อกลุ่มให้ไม่ซ้ำ เช่น ปวช.1/1 และ ปวช.1/2');
+    dupCheck(rooms, 'ชื่อห้อง', 'ลบแถวที่ซ้ำ หรือแก้ชื่อห้องให้ไม่ซ้ำ');
+    {
+      const seenSub = new Map();
+      subjects.forEach(sb => {
+        const k = normKey(sb.name) + '|' + sb.groupIds.join(',') + '|' + normKey(sb.teacherText);
+        if (seenSub.has(k)) warnings.push(`รายวิชา "${sb.name}" ซ้ำกันสำหรับกลุ่มเดียวกัน ระบบจะจัดให้ทั้งสองรายการ แนะนำ: ถ้าไม่ได้ตั้งใจ ให้ลบแถวที่ซ้ำ`);
+        else seenSub.set(k, true);
+      });
+    }
+    // 2) ช่องว่างที่สำคัญ
+    rooms.forEach(r => { if (!r.type) warnings.push(`ห้อง "${r.name}" ไม่ได้ระบุประเภท แนะนำ: ใส่ประเภท เช่น ห้องทฤษฎี หรือ ห้องคอมพิวเตอร์ เพื่อให้ระบบจับคู่กับรายวิชาได้`); });
+    groups.forEach(g => { if (isBlank(rawGroups[g.id].advisor) && subjects.some(sb => sb.advisorOnly && sb.groupIds.includes(g.id))) warnings.push(`กลุ่ม ${g.name} ไม่มีครูที่ปรึกษา แนะนำ: ใส่ชื่อครูที่ปรึกษาในข้อมูลกลุ่มเรียน (จำเป็นสำหรับวิชาลูกเสือ/โฮมรูม)`); });
+    // 3) เวลาซ้อน: วิชาที่กำหนดเวลาไว้ของกลุ่มเดียวกันทับกัน (รวมเป็นข้อความเดียวต่อคู่วิชา)
+    {
+      const clash = new Map();
+      groups.forEach(g => {
+        const used = new Map();
+        subjects.forEach(sb => {
+          if (!sb.fixedSlots || !sb.groupIds.includes(g.id)) return;
+          sb.fixedSlots.forEach(x => {
+            const prev = used.get(x);
+            if (prev && prev !== sb.name) {
+              const k = prev + '|' + sb.name;
+              const o = clash.get(k) || { a: prev, b: sb.name, groups: new Set(), slots: new Set() };
+              o.groups.add(g.name); o.slots.add(x); clash.set(k, o);
+            } else used.set(x, sb.name);
+          });
+        });
+      });
+      clash.forEach(o => {
+        const sl = Array.from(o.slots).sort((x, y) => x - y);
+        const d = Math.floor(sl[0] / P), first = periods[sl[0] % P], last = periods[sl[sl.length - 1] % P];
+        errors.push(`เวลาซ้อน: "${o.a}" และ "${o.b}" กำหนดเวลาเดียวกัน (${DAY_NAMES[d]} ${first.start}-${last.end}) ในกลุ่ม ${Array.from(o.groups).join(', ')} แนะนำ: เปลี่ยนเวลาเรียนที่กำหนดของวิชาใดวิชาหนึ่ง`);
+      });
+    }
+    // 4) ห้องไม่พอ: ความต้องการคาบของแต่ละประเภทห้อง เทียบกับคาบว่างของห้องประเภทนั้น
+    {
+      const teachIdx = periods.filter(p => !p.isLunch).map(p => p.index);
+      const softIdx = periods.filter(p => !p.isLunch && !p.late).map(p => p.index);
+      const supply = (roomIds, idxs) => roomIds.reduce((a, ri) => {
+        const un = new Set(rooms[ri].unavail);
+        let c = 0;
+        for (let d = 0; d < D; d++) idxs.forEach(pi => { if (!un.has(d * P + pi)) c++; });
+        return a + c;
+      }, 0);
+      const bySet = new Map();
+      const countedCombined = new Set();
+      reqs.forEach(r => {
+        if (!r.rooms.length) return;
+        if (r.rooms.every(ri => rooms[ri].open)) return; // สถานที่โล่งใช้ร่วมกันได้
+        if (r.combined) { if (countedCombined.has(r.subjectId)) return; countedCombined.add(r.subjectId); }
+        const key = r.rooms.slice().sort((a, b) => a - b).join(',');
+        const o = bySet.get(key) || { rooms: r.rooms, need: 0, label: subjects[r.subjectId].roomText };
+        o.need += r.periods;
+        bySet.set(key, o);
+      });
+      bySet.forEach(o => {
+        const all = supply(o.rooms, teachIdx), soft = supply(o.rooms, softIdx);
+        const names = o.rooms.map(ri => rooms[ri].name).join(', ');
+        if (o.need > all) errors.push(`ห้องไม่พอ: วิชาที่ใช้ "${o.label}" ต้องการ ${o.need} คาบ แต่ห้องที่ใช้ได้ (${names}) ว่างรวม ${all} คาบ แนะนำ: เพิ่มห้องประเภทนี้ หรือลดช่วงที่ห้องใช้ไม่ได้`);
+        else if (o.need > soft) warnings.push(`ห้องเกือบเต็ม: วิชาที่ใช้ "${o.label}" ต้องการ ${o.need} คาบ แต่ห้อง (${names}) ว่างก่อน ${st.softEnd} น. เพียง ${soft} คาบ บางวิชาอาจต้องเรียนหลัง ${st.softEnd} น. แนะนำ: เพิ่มห้องหรือแบ่งวิชาไปใช้ห้องอื่น`);
+      });
+    }
+
     const model = {
       version: 1,
       settings: st,

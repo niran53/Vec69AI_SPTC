@@ -223,5 +223,119 @@
     return h;
   }
 
-  window.TTRender = { buildIndex, grid, cardHTML, tableHTML, reportHTML, entityList, colorOf, VIEW_LABEL };
+
+  /* ---------------- แดชบอร์ดตัวชี้วัด ---------------- */
+  function metrics(model, entries) {
+    const { D, P, periods } = model;
+    const S = D * P;
+    const teachIdx = periods.filter(p => !p.isLunch).map(p => p.index);
+    const softIdx = periods.filter(p => !p.isLunch && !p.late).map(p => p.index);
+
+    // คาบที่ต้องจัด และคาบที่จัดได้จริง
+    const placed = new Array(model.reqs.length).fill(0);
+    entries.forEach(e => e.members.forEach(m => { placed[m.reqId] += e.len; }));
+    const required = model.reqs.reduce((a, r) => a + r.periods, 0);
+    const placedTotal = placed.reduce((a, b, i) => a + Math.min(b, model.reqs[i].periods), 0);
+    const missing = model.reqs.map((r, i) => ({ r, miss: r.periods - placed[i] })).filter(x => x.miss > 0)
+      .map(x => ({ group: model.groups[x.r.groupId].name, subject: model.subjects[x.r.subjectId].name, miss: x.miss }));
+
+    // การชนกัน (นับจากตารางจริง แยกจากผลตรวจเงื่อนไข)
+    const occ = (n) => Array.from({ length: n }, () => Array.from({ length: S }, () => new Set()));
+    const tOcc = occ(model.teachers.length), gOcc = occ(model.groups.length), rOcc = occ(model.rooms.length);
+    entries.forEach((e, ei) => {
+      for (let k = 0; k < e.len; k++) {
+        const s = e.day * P + e.start + k;
+        if (rOcc[e.roomId]) rOcc[e.roomId][s].add(ei);
+        e.members.forEach(m => {
+          if (gOcc[m.groupId]) gOcc[m.groupId][s].add(ei);
+          if (m.teacherId >= 0 && tOcc[m.teacherId]) tOcc[m.teacherId][s].add(ei);
+        });
+      }
+    });
+    const clashes = (arr, roomMode) => arr.reduce((a, slots, id) => a + slots.reduce((b, set) => {
+      if (set.size < 2) return b;
+      if (roomMode && model.rooms[id].open) {
+        const solo = Array.from(set).filter(ei => !model.subjects[entries[ei].subjectId].combined).length;
+        return b + Math.max(0, solo + (set.size - solo > 0 ? 1 : 0) - 1);
+      }
+      return b + set.size - 1;
+    }, 0), 0);
+    const conflicts = { teacher: clashes(tOcc), group: clashes(gOcc), room: clashes(rOcc, true) };
+
+    // ภาระสอนรายครู
+    const softCap = softIdx.length * D;
+    const teachers = model.teachers.map((t, i) => {
+      let total = 0, late = 0, maxDay = 0, days = 0;
+      for (let d = 0; d < D; d++) {
+        let n = 0;
+        teachIdx.forEach(pi => { if (tOcc[i][d * P + pi].size) { n++; if (periods[pi].late) late++; } });
+        total += n; if (n) days++; if (n > maxDay) maxDay = n;
+      }
+      return { name: t.name, dept: t.dept, total, late, maxDay, days, pct: softCap ? total / softCap : 0 };
+    });
+
+    // อัตราการใช้ห้อง (เทียบกับคาบที่ห้องว่างให้ใช้ ก่อนเวลาเลิกเรียน)
+    const rooms = model.rooms.map((r, i) => {
+      const un = new Set(r.unavail);
+      let avail = 0, used = 0, late = 0;
+      for (let d = 0; d < D; d++) {
+        teachIdx.forEach(pi => {
+          const s = d * P + pi, busy = rOcc[i][s].size > 0;
+          if (!periods[pi].late && !un.has(s)) { avail++; if (busy) used++; }
+          else if (busy) late++;
+        });
+      }
+      return { name: r.name, type: r.type, used, avail, late, pct: avail ? used / avail : 0 };
+    });
+
+    // กลุ่มเรียน
+    const groups = model.groups.map((g, i) => {
+      let total = 0, late = 0;
+      for (let s = 0; s < S; s++) if (gOcc[i][s].size && !periods[s % P].isLunch) { total++; if (periods[s % P].late) late++; }
+      return { name: g.name, total, need: g.totalPeriods || 0, late };
+    });
+
+    const avg = (arr, k) => arr.length ? arr.reduce((a, x) => a + x[k], 0) / arr.length : 0;
+    return {
+      required, placedTotal, missing, conflicts, teachers, rooms, groups,
+      roomAvg: avg(rooms.filter(r => r.avail), 'pct'),
+      teacherAvg: avg(teachers, 'total'),
+      lateTotal: groups.reduce((a, g) => a + g.late, 0)
+    };
+  }
+
+  function dashboardHTML(model, entries, ev) {
+    const m = metrics(model, entries);
+    const pct = (x) => Math.round(x * 100) + '%';
+    const conflictsAll = m.conflicts.teacher + m.conflicts.group + m.conflicts.room;
+    const card = (k, v, sub, bad) => `<div class="rs-card ${bad === undefined ? '' : (bad ? 'bad' : 'good')}"><div class="k">${esc(k)}</div><div class="v">${v}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+    const bar = (x, cls) => `<span class="bar ${cls || ''}"><span style="width:${Math.min(100, Math.round(x * 100))}%"></span></span>`;
+    let h = `<div class="dash">`;
+    h += `<div class="result-summary">` +
+      card('คาบที่จัดแล้ว', `${m.placedTotal} / ${m.required}`, m.missing.length ? `ยังไม่ได้จัด ${m.required - m.placedTotal} คาบ` : 'ครบทุกคาบ', m.required !== m.placedTotal) +
+      card('การชนกันของคาบ/ห้อง', `${conflictsAll} ครั้ง`, `ครู ${m.conflicts.teacher}, กลุ่ม ${m.conflicts.group}, ห้อง ${m.conflicts.room}`, conflictsAll > 0) +
+      card('ละเมิดเงื่อนไข', `${ev.hardCount + ev.softCount} ครั้ง`, `บังคับ ${ev.hardCount}, ถ้าเป็นไปได้ ${ev.softCount}`, ev.hardCount + ev.softCount > 0) +
+      card('อัตราการใช้ห้องเฉลี่ย', pct(m.roomAvg), `คาบเรียนหลังเวลาเลิก ${m.lateTotal} คาบ`) +
+      `</div>`;
+    if (m.missing.length) {
+      h += `<div class="panel dash-block"><h3>คาบที่ยังไม่ได้จัด</h3><table class="dash-table"><thead><tr><th>กลุ่มเรียน</th><th>รายวิชา</th><th class="num">ขาด (คาบ)</th></tr></thead><tbody>` +
+        m.missing.map(x => `<tr><td>${esc(x.group)}</td><td>${esc(x.subject)}</td><td class="num">${x.miss}</td></tr>`).join('') + `</tbody></table></div>`;
+    }
+    h += `<div class="dash-grid">`;
+    h += `<div class="panel dash-block"><h3>ภาระสอนรายครู</h3><p class="hint">คาบสอนต่อสัปดาห์ เทียบกับคาบที่สอนได้ก่อนเวลาเลิกเรียน เฉลี่ย ${m.teacherAvg.toFixed(1)} คาบต่อคน</p>
+      <table class="dash-table"><thead><tr><th>ครู</th><th class="num">คาบ/สัปดาห์</th><th class="num">วันที่สอน</th><th class="num">สูงสุด/วัน</th><th class="w-bar">สัดส่วนภาระ</th></tr></thead><tbody>` +
+      m.teachers.slice().sort((a, b) => b.total - a.total).map(t => `<tr><td>${esc(t.name)}${t.dept ? `<small> ${esc(t.dept)}</small>` : ''}</td><td class="num">${t.total}</td><td class="num">${t.days}/${model.D}</td><td class="num">${t.maxDay}</td><td>${bar(t.pct)} <span class="pct">${pct(t.pct)}</span></td></tr>`).join('') +
+      `</tbody></table></div>`;
+    h += `<div class="panel dash-block"><h3>อัตราการใช้ห้อง</h3><p class="hint">คาบที่ใช้ เทียบกับคาบที่ห้องเปิดให้ใช้ก่อนเวลาเลิกเรียน</p>
+      <table class="dash-table"><thead><tr><th>ห้อง</th><th class="num">ใช้/ว่างให้ใช้</th><th class="w-bar">อัตราการใช้</th></tr></thead><tbody>` +
+      m.rooms.slice().sort((a, b) => b.pct - a.pct).map(r => `<tr><td>${esc(r.name)}<small> ${esc(r.type)}</small></td><td class="num">${r.used}/${r.avail}</td><td>${bar(r.pct, r.pct > 0.9 ? 'hot' : '')} <span class="pct">${pct(r.pct)}</span></td></tr>`).join('') +
+      `</tbody></table></div>`;
+    h += `</div>`;
+    h += `<div class="panel dash-block"><h3>คาบเรียนรายกลุ่ม</h3><table class="dash-table"><thead><tr><th>กลุ่มเรียน</th><th class="num">จัดแล้ว</th><th class="num">ต้องเรียน</th><th class="num">หลังเวลาเลิก</th></tr></thead><tbody>` +
+      m.groups.map(g => `<tr><td>${esc(g.name)}</td><td class="num">${g.total}</td><td class="num">${g.need}</td><td class="num">${g.late}</td></tr>`).join('') + `</tbody></table></div>`;
+    h += `</div>`;
+    return h;
+  }
+
+  window.TTRender = { metrics, dashboardHTML, buildIndex, grid, cardHTML, tableHTML, reportHTML, entityList, colorOf, VIEW_LABEL };
 })();

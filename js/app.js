@@ -92,10 +92,10 @@
   /* ======================= Import: files ======================= */
   const parserLibs = { xlsx: () => window.U.libs.xlsx(), pdf: () => window.U.libs.pdf() };
 
-  async function handleFiles(fileList) {
+  async function handleFiles(fileList, opts) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
-    const merge = $('#mergeMode').checked;
+    const merge = !(opts && opts.replace) && $('#mergeMode').checked;
     const ds = merge ? JSON.parse(JSON.stringify(state.dataset)) : P.emptyDataset();
     if (!merge) state.files = [];
     const list = $('#fileList');
@@ -351,7 +351,9 @@
     state.worker = worker;
     state.running = true;
     lastProgress = null;
-    const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
+    // seed: ใช้ค่าที่ผู้ใช้ใส่ (เพื่อทำซ้ำได้) ส่วนปุ่มลองใหม่สุ่มใหม่เสมอ
+    const typed = ($('#seedInput').value || '').replace(/[^\d]/g, '');
+    const seed = (!isRetry && typed) ? (Number(typed) >>> 0) : ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0) % 1000000;
     const timeLimit = +$('#timeLimit').value || 30;
     $('#runLog').innerHTML = '';
     $('#runResultPanel').hidden = true;
@@ -363,6 +365,7 @@
     $('#progressBar').style.width = '2%';
     ['statPlaced', 'statBest', 'statIter', 'statTime'].forEach(id => { $('#' + id).textContent = '-'; });
     $('#startBtn').disabled = true; $('#retryBtn').disabled = true; $('#cancelBtn').disabled = false; $('#viewBtn').disabled = true;
+    log(`seed ${seed}${(!isRetry && typed) ? ' (กำหนดเอง)' : ' (สุ่ม)'}`);
     log(`เริ่มจัดตาราง ${model.groups.length} กลุ่มเรียน ${model.reqs.length} รายการวิชา-กลุ่ม (เวลาค้นหาสูงสุด ${timeLimit} วินาที)`);
     drawHeat(model, null);
     timerId = setInterval(() => {
@@ -413,6 +416,7 @@
         $('#statBest').textContent = fmtNum(ev2.hardCount + ev2.softCount);
         log(`เสร็จสิ้น ละเมิดเงื่อนไขบังคับ ${ev2.hardCount} ครั้ง เงื่อนไขถ้าเป็นไปได้ ${ev2.softCount} ครั้ง`);
         showRunResult(result);
+        showSeed(seed);
         autoSaveResult(result);
       } else if (type === 'error') {
         finishRun();
@@ -429,6 +433,13 @@
       e.preventDefault && e.preventDefault();
     };
     worker.postMessage({ type: 'start', model, options: { seed, timeLimit } });
+  }
+
+  function showSeed(seed) {
+    const el = $('#seedLast');
+    el.hidden = false;
+    el.innerHTML = `รอบล่าสุดใช้ seed <strong>${seed}</strong> <button type="button" class="btn btn-ghost btn-sm" id="useSeedBtn">ใช้ seed นี้ทำซ้ำ</button>`;
+    $('#useSeedBtn').onclick = () => { $('#seedInput').value = seed; toast('ใส่ seed ' + seed + ' แล้ว กดเริ่มจัดตารางเพื่อทำซ้ำ', 'info'); };
   }
 
   function finishRun() {
@@ -462,7 +473,8 @@
       card('ละเมิดเงื่อนไขบังคับ', ev.hardCount + ' ครั้ง', ev.hardCount ? 'bad' : 'good') +
       card('ละเมิดเงื่อนไขถ้าเป็นไปได้', ev.softCount + ' ครั้ง', ev.softCount ? 'bad' : 'good') +
       card('จำนวนข้อที่ละเมิด', `${ev.violatedRules} จาก ${ev.rows.length} ข้อ`, ev.violatedRules ? 'bad' : 'good') +
-      card('เวลาที่ใช้จัดตาราง', fmtSeconds(result.stats.elapsed));
+      card('เวลาที่ใช้จัดตาราง', fmtSeconds(result.stats.elapsed)) +
+      card('Seed', String(result.stats.seed ?? '-'));
     $('#runReport').innerHTML = '<h2 style="margin-bottom:12px">ผลตรวจเงื่อนไขทั้ง 21 ข้อ</h2>' + R.reportHTML(ev);
   }
 
@@ -508,6 +520,12 @@
     const model = r.model;
     const container = $('#ttContainer');
     const chips = $('#entityChips');
+    $('#filterRow').hidden = state.view === 'report' || state.view === 'dashboard';
+    if (state.view === 'dashboard') {
+      chips.innerHTML = '';
+      container.innerHTML = R.dashboardHTML(model, r.entries, ev);
+      return;
+    }
     if (state.view === 'report') {
       chips.innerHTML = '';
       container.innerHTML = `<div class="panel"><div class="result-summary">${
@@ -517,13 +535,36 @@
       }</div>${R.reportHTML(ev, { withExport: true })}</div>`;
       return;
     }
-    const list = R.entityList(model, state.view);
+    const idx = getIndex();
+    // ตัวเลือกวัน
+    const daySel = $('#dayFilter');
+    if (daySel.options.length !== model.days.length + 1) {
+      daySel.innerHTML = '<option value="all">ทุกวัน</option>' + model.days.map((d, i) => `<option value="${i}">${esc(d)}</option>`).join('');
+    }
+    const dayVal = daySel.value;
+    // ค้นหา: ตรงกับชื่อรายการ หรือมีรายวิชา/ครู/กลุ่ม/ห้องที่ตรงในตาราง
+    const q = ($('#entitySearch').value || '').trim().toLowerCase();
+    const allList = R.entityList(model, state.view);
+    const grids = new Map(allList.map(x => [x.id, R.grid(model, idx, state.view, x.id)]));
+    const hit = (x) => {
+      if (!q) return true;
+      if (x.name.toLowerCase().includes(q)) return true;
+      return grids.get(x.id).rows.some(row => row.cells.some(c => c.type === 'slot' && c.lines.some(l => String(l).toLowerCase().includes(q))));
+    };
+    const list = allList.filter(hit);
     if (state.entity !== 'all' && !list.some(x => x.id === state.entity)) state.entity = 'all';
     chips.innerHTML = `<button type="button" class="chip" data-entity="all" aria-pressed="${state.entity === 'all'}">ทั้งหมด (${list.length})</button>` +
       list.map(x => `<button type="button" class="chip" data-entity="${x.id}" aria-pressed="${state.entity === x.id}">${esc(x.name)}</button>`).join('');
-    const idx = getIndex();
+    $('#filterInfo').textContent = q || dayVal !== 'all' ? `พบ ${list.length} จาก ${allList.length} ตาราง` : '';
     const ids = state.entity === 'all' ? list.map(x => x.id) : [state.entity];
-    container.innerHTML = ids.map(id => R.cardHTML(model, R.grid(model, idx, state.view, id), true)).join('');
+    if (!ids.length) { container.innerHTML = `<div class="panel results-none">ไม่พบตารางที่ตรงกับ "${esc(q)}" ลองค้นด้วยคำอื่น หรือล้างช่องค้นหา</div>`; return; }
+    container.innerHTML = ids.map(id => {
+      const g = grids.get(id);
+      const shown = dayVal === 'all' ? g : Object.assign({}, g, { rows: g.rows.filter((_, i) => String(i) === dayVal) });
+      let html = R.cardHTML(model, shown, true);
+      return html;
+    }).join('');
+    if (q) $$('#ttContainer .tt-scroll td').forEach(td => { if (td.textContent.toLowerCase().includes(q)) td.classList.add('hit'); });
   }
 
   function gridsFor(view) {
@@ -567,6 +608,8 @@
       state.view = b.dataset.view; state.entity = 'all';
       renderResults();
     });
+    $('#entitySearch').addEventListener('input', debounce(() => { state.entity = 'all'; renderResults(); }, 200));
+    $('#dayFilter').addEventListener('change', () => renderResults());
     $('#entityChips').addEventListener('click', (e) => {
       const b = e.target.closest('[data-entity]');
       if (!b) return;
@@ -590,7 +633,7 @@
       const fmt = b.dataset.exportAll;
       const scope = $('#exportScope').value;
       const term = (state.result.model.settings.term || '').replace('/', '-');
-      if (scope === 'view' && state.view === 'report') { exportReport(fmt); return; }
+      if (scope === 'view' && (state.view === 'report' || state.view === 'dashboard')) { exportReport(fmt); return; }
       if (scope === 'all') {
         const grids = gridsFor('teacher').concat(gridsFor('group'), gridsFor('room'));
         runExport(fmt, grids, `ตารางทั้งหมด-${term}`, true);
@@ -645,51 +688,19 @@
 
   /* ======================= Modals ======================= */
   function bindModals() {
-    const guide = $('#guideModal'), dbm = $('#dbModal');
+    const guide = $('#guideModal');
     $('#guideBtn').addEventListener('click', () => guide.showModal());
     $$('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
-    [guide, dbm].forEach(d => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+    guide.addEventListener('click', (e) => { if (e.target === guide) guide.close(); });
     $$('.guide-toc a').forEach(a => a.addEventListener('click', (e) => {
       e.preventDefault();
       const t = document.querySelector(a.getAttribute('href'));
       if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
-    $('#dbStatusBtn').addEventListener('click', () => {
-      const cfg = window.DB.getConfig();
-      $('#sbUrl').value = cfg.url; $('#sbKey').value = cfg.key;
-      $('#dbMsg').textContent = window.DB.mode === 'supabase' ? 'เชื่อมต่อ Supabase อยู่' : (window.DB.lastError ? 'เชื่อมต่อไม่สำเร็จ: ' + window.DB.lastError : 'ตอนนี้เก็บข้อมูลในเบราว์เซอร์เครื่องนี้');
-      $('#dbMsg').className = 'db-msg ' + (window.DB.mode === 'supabase' ? 'ok' : (window.DB.lastError ? 'bad' : ''));
-      dbm.showModal();
-    });
-    $('#dbConnect').addEventListener('click', async () => {
-      const url = $('#sbUrl').value.trim(), key = $('#sbKey').value.trim();
-      if (!url || !key) { $('#dbMsg').textContent = 'กรุณาใส่ Project URL และ anon key'; $('#dbMsg').className = 'db-msg bad'; return; }
-      $('#dbMsg').textContent = 'กำลังทดสอบการเชื่อมต่อ...'; $('#dbMsg').className = 'db-msg';
-      const r = await window.DB.connect(url, key);
-      if (r.ok) {
-        window.DB.saveConfig(url, key);
-        $('#dbMsg').textContent = 'เชื่อมต่อสำเร็จ'; $('#dbMsg').className = 'db-msg ok';
-        updateDbPill(); refreshSavedDatasets(); refreshHistory();
-        setTimeout(() => dbm.close(), 700);
-      } else {
-        $('#dbMsg').textContent = 'เชื่อมต่อไม่สำเร็จ: ' + (r.error || '');
-        $('#dbMsg').className = 'db-msg bad';
-        updateDbPill();
-      }
-    });
-    $('#dbDisconnect').addEventListener('click', () => {
-      window.DB.useLocal(); updateDbPill(); refreshSavedDatasets(); refreshHistory();
-      dbm.close(); toast('เปลี่ยนเป็นการเก็บข้อมูลในเบราว์เซอร์', 'info');
-    });
   }
 
-  function updateDbPill() {
-    const dot = $('#dbDot'), txt = $('#dbStatusText');
-    dot.className = 'dot';
-    if (window.DB.mode === 'supabase') { dot.classList.add('ok'); txt.textContent = 'Supabase เชื่อมต่อแล้ว'; }
-    else if (window.DB.lastError) { dot.classList.add('bad'); txt.textContent = 'ฐานข้อมูลเชื่อมต่อไม่ได้'; }
-    else { dot.classList.add('local'); txt.textContent = 'เก็บในเครื่อง'; }
-  }
+  // ไม่มีปุ่มสถานะฐานข้อมูลบนหน้าเว็บแล้ว ตั้งค่า Supabase ได้ที่ js/config.js
+  function updateDbPill() { /* ไม่ต้องทำอะไร */ }
 
   /* ======================= Init ======================= */
   function bindImport() {
@@ -705,6 +716,22 @@
       renderFileList(); saveDataset(); recompile(); renderEditor();
     });
     $('#toScheduleBtn').addEventListener('click', () => { location.hash = '#/schedule'; });
+    // ชุดข้อมูลตัวอย่าง: โหลดไฟล์จริงแล้วส่งเข้าขั้นตอนนำเข้าเดียวกับไฟล์ที่ผู้ใช้เลือก
+    $('#samples').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-sample]');
+      if (!b) return;
+      b.disabled = true;
+      try {
+        const res = await fetch(b.dataset.sample, { cache: 'no-store' });
+        if (!res.ok) throw new Error('ไม่พบไฟล์ตัวอย่าง (' + res.status + ')');
+        const blob = await res.blob();
+        const fname = 'ตัวอย่าง-' + b.textContent.trim() + '.' + b.dataset.sample.split('.').pop();
+        state.datasetName = 'ชุดข้อมูลตัวอย่าง ' + b.textContent.trim();
+        await handleFiles([new File([blob], fname, { type: blob.type })], { replace: true });
+      } catch (err) {
+        toast('โหลดชุดข้อมูลตัวอย่างไม่สำเร็จ: ' + (err.message || err) + ' (ต้องเปิดผ่านเว็บเซิร์ฟเวอร์ เช่น Live Server)', 'bad', 6000);
+      } finally { b.disabled = false; }
+    });
   }
 
   function bindSchedule() {

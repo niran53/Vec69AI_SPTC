@@ -13,15 +13,12 @@
   let client = null;
   let mode = 'local'; // 'local' | 'supabase'
   let lastError = '';
+  let cache = null;
 
   function getConfig() {
-    const saved = store(LS_CFG) || {};
+    // ใช้ค่าจาก js/config.js เท่านั้น (ไม่มีหน้าตั้งค่าบนเว็บแล้ว)
     const app = window.APP_CONFIG || {};
-    return {
-      url: saved.url || app.SUPABASE_URL || '',
-      key: saved.key || app.SUPABASE_ANON_KEY || '',
-      disabled: !!saved.disabled
-    };
+    return { url: app.SUPABASE_URL || '', key: app.SUPABASE_ANON_KEY || '', disabled: false };
   }
 
   async function connect(url, key) {
@@ -31,7 +28,11 @@
     if (!url || !key) { client = null; mode = 'local'; return { ok: false, local: true }; }
     try {
       const sb = await libs.supabase();
-      const c = sb.createClient(url, key, { auth: { persistSession: false } });
+      // ใช้ client เดิมถ้า URL/key ไม่เปลี่ยน (กันคำเตือน Multiple GoTrueClient instances)
+      if (!cache || cache.url !== url || cache.key !== key) {
+        cache = { url, key, c: sb.createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'tt-sb' } }) };
+      }
+      const c = cache.c;
       // ไม่ใช้ head:true เพราะถ้าผิดพลาดจะไม่มีข้อความบอกสาเหตุ
       const { error } = await c.from('datasets').select('id').limit(1);
       if (error) throw error;
@@ -40,6 +41,7 @@
     } catch (e) {
       client = null; mode = 'local';
       lastError = explain(e);
+      console.warn('[ฐานข้อมูล] เชื่อมต่อ Supabase ไม่สำเร็จ:', lastError, e);
       return { ok: false, error: lastError };
     }
   }

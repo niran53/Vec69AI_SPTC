@@ -32,9 +32,6 @@
       </nav>
 
       <div class="top-actions">
-        <button type="button" class="db-pill" id="dbStatusBtn" title="ตั้งค่าการเชื่อมต่อฐานข้อมูล">
-          <span class="dot" id="dbDot"></span><span id="dbStatusText">ฐานข้อมูล</span>
-        </button>
         <button type="button" class="btn btn-guide" id="guideBtn" aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8v.2"/></svg>
           <span>คู่มือการใช้งาน</span>
@@ -65,6 +62,17 @@
           <div class="import-options">
             <label class="check"><input type="checkbox" id="mergeMode"> รวมกับข้อมูลเดิม (ไม่ล้างข้อมูลที่มีอยู่)</label>
             <button type="button" class="btn btn-ghost btn-sm" id="clearDataBtn">ล้างข้อมูลทั้งหมด</button>
+          </div>
+          <div class="samples" id="samples">
+            <div class="samples-head">
+              <h3>ชุดข้อมูลตัวอย่าง</h3>
+              <span class="hint">กดเพื่อนำเข้าทันที หรือดาวน์โหลดไปใช้เป็นไฟล์แม่แบบ</span>
+            </div>
+            <div class="sample-list">
+              <div class="sample"><button type="button" class="btn btn-secondary btn-sm" data-sample="samples/small.csv">ขนาดเล็ก</button><span>3 กลุ่ม 5 ครู (CSV)</span><a href="samples/small.csv" download="ตัวอย่าง-ขนาดเล็ก.csv">ดาวน์โหลด</a></div>
+              <div class="sample"><button type="button" class="btn btn-secondary btn-sm" data-sample="samples/medium.docx">ขนาดกลาง</button><span>6 กลุ่ม 10 ครู (Word)</span><a href="samples/medium.docx" download="ตัวอย่าง-ขนาดกลาง.docx">ดาวน์โหลด</a></div>
+              <div class="sample"><button type="button" class="btn btn-secondary btn-sm" data-sample="samples/large.docx">ขนาดใหญ่</button><span>9 กลุ่ม 15 ครู (Word)</span><a href="samples/large.docx" download="ตัวอย่าง-ขนาดใหญ่.docx">ดาวน์โหลด</a></div>
+            </div>
           </div>
           <ul class="file-list" id="fileList" aria-live="polite"></ul>
         </div>
@@ -185,6 +193,12 @@
             </select>
           </label>
           <p class="hint">ระบบจะหยุดเองทันทีเมื่อได้ตารางที่ไม่ละเมิดเงื่อนไข ข้อมูลขนาดใหญ่ควรเลือกเวลาให้นานขึ้น</p>
+          <label class="field">
+            <span>Seed (เลขชุดสุ่ม)</span>
+            <input type="text" id="seedInput" inputmode="numeric" placeholder="เว้นว่าง = สุ่มใหม่ทุกครั้ง" autocomplete="off">
+          </label>
+          <p class="hint">ใส่ seed เดิมกับข้อมูลชุดเดิม จะได้ตารางเดิมทุกครั้ง ใช้ทดสอบซ้ำหรือเทียบผล ส่วนปุ่ม "ลองใหม่" จะสุ่ม seed ใหม่เสมอเพื่อหาตารางแบบอื่น</p>
+          <p class="seed-last" id="seedLast" hidden></p>
         </aside>
       </div>
 
@@ -221,6 +235,7 @@
             <button role="tab" type="button" data-view="teacher" aria-selected="true">ตารางสอนครู</button>
             <button role="tab" type="button" data-view="group" aria-selected="false">ตารางเรียนนักเรียน</button>
             <button role="tab" type="button" data-view="room" aria-selected="false">ตารางการใช้ห้อง</button>
+            <button role="tab" type="button" data-view="dashboard" aria-selected="false">แดชบอร์ดสรุป</button>
             <button role="tab" type="button" data-view="report" aria-selected="false">ผลตรวจเงื่อนไข</button>
           </div>
           <div class="scope-row">
@@ -233,6 +248,17 @@
             </label>
             <button type="button" class="btn btn-ghost btn-sm" id="saveResultBtn">บันทึกผลลงฐานข้อมูล</button>
           </div>
+        </div>
+        <div class="filter-row" id="filterRow">
+          <label class="field search-field">
+            <span class="sr-only">ค้นหา</span>
+            <input type="search" id="entitySearch" placeholder="ค้นหาชื่อครู กลุ่ม ห้อง หรือรายวิชา" autocomplete="off">
+          </label>
+          <label class="field inline">
+            <span>วัน</span>
+            <select id="dayFilter"><option value="all">ทุกวัน</option></select>
+          </label>
+          <span class="hint" id="filterInfo"></span>
         </div>
         <div class="chips" id="entityChips" role="group" aria-label="เลือกรายการ"></div>
         <div id="ttContainer" class="tt-container"></div>
@@ -258,7 +284,9 @@
       <nav class="guide-toc" aria-label="หัวข้อคู่มือ">
         <a href="#g-start">เริ่มต้นใช้งาน</a>
         <a href="#g-files">รูปแบบไฟล์นำเข้า</a>
+        <a href="#g-check">การตรวจข้อมูล</a>
         <a href="#g-run">การจัดตาราง</a>
+        <a href="#g-priority">ลำดับความสำคัญ</a>
         <a href="#g-result">ผลลัพธ์และการส่งออก</a>
         <a href="#g-rules">เงื่อนไขที่ตรวจ</a>
         <a href="#g-db">ฐานข้อมูล</a>
@@ -266,7 +294,7 @@
       <article>
         <h3 id="g-start">เริ่มต้นใช้งาน</h3>
         <ol class="guide-steps">
-          <li><strong>นำเข้าข้อมูล</strong> เลือกไฟล์ข้อมูลหนึ่งไฟล์หรือหลายไฟล์ ระบบจะอ่านครู กลุ่มเรียน ห้องเรียน และรายวิชาให้อัตโนมัติ แล้วแสดงในตารางให้ตรวจและแก้ไขได้</li>
+          <li><strong>นำเข้าข้อมูล</strong> เลือกไฟล์ข้อมูลหนึ่งไฟล์หรือหลายไฟล์ หรือกดชุดข้อมูลตัวอย่าง ขนาดเล็ก กลาง ใหญ่ เพื่อทดลองทันที (ดาวน์โหลดไปใช้เป็นไฟล์แม่แบบได้) ระบบจะอ่านครู กลุ่มเรียน ห้องเรียน และรายวิชาให้อัตโนมัติ แล้วแสดงในตารางให้ตรวจและแก้ไขได้</li>
           <li><strong>ตรวจสอบข้อมูล</strong> ดูกล่องสรุปด้านขวา ถ้ามีข้อความสีแดงต้องแก้ไขก่อน ส่วนสีเหลืองเป็นคำเตือนที่จัดตารางต่อได้</li>
           <li><strong>จัดตาราง</strong> กดปุ่ม เริ่ม ระบบจะแสดงสถานะและเวลาที่ใช้ กด ยกเลิก เพื่อหยุด หรือ ลองใหม่ เพื่อสร้างตารางแบบใหม่</li>
           <li><strong>ดูผลและส่งออก</strong> กด เปิดดูผล เพื่อดูตารางสอนครู ตารางเรียน และตารางการใช้ห้อง แล้วส่งออกเป็น PDF, Excel, CSV หรือ JSON</li>
@@ -308,6 +336,17 @@
         <h4>ถ้าวิชาเดียวกันมีหลายระดับชั้น</h4>
         <p>ไม่ต้องมีคอลัมน์กลุ่มเรียนก็ได้ ให้ใส่ระดับชั้นไว้ท้ายชื่อวิชา เช่น <code>การเขียนโปรแกรม ปวช.1</code> ระบบจะจัดวิชานี้ให้ทุกกลุ่มในระดับ ปวช.1 (ปวช.1/1, ปวช.1/2, ปวช.1/3) โดยอัตโนมัติ ถ้าต้องการเจาะจงกลุ่มเดียว ให้ใส่ชื่อกลุ่มเต็ม เช่น <code>โฮมรูม ปวช.1/2</code></p>
 
+        <h3 id="g-check">การตรวจข้อมูลก่อนจัดตาราง</h3>
+        <p>ระบบตรวจทุกครั้งที่นำเข้าหรือแก้ไขข้อมูล และบอกวิธีแก้สั้น ๆ ต่อท้ายทุกข้อความ</p>
+        <ul>
+          <li><strong>ชื่อซ้ำ</strong> ครู กลุ่มเรียน หรือห้องที่ชื่อซ้ำกัน และรายวิชาที่ซ้ำในกลุ่มเดียวกัน</li>
+          <li><strong>เวลาซ้อน</strong> วิชาที่กำหนดเวลาไว้ทับกันในกลุ่มเดียวกัน</li>
+          <li><strong>ห้องไม่พอ</strong> จำนวนคาบที่ต้องใช้ห้องแต่ละประเภท มากกว่าคาบที่ห้องว่างให้ใช้</li>
+          <li><strong>ช่องว่าง</strong> ไม่ระบุจำนวนคาบ ประเภทห้อง ครูที่ปรึกษา หรืออ้างถึงครู/ห้องที่ไม่มีในข้อมูล</li>
+          <li><strong>ภาระเกิน</strong> กลุ่มหรือครูที่มีคาบมากกว่าเวลาที่จัดได้ทั้งสัปดาห์</li>
+        </ul>
+        <p>ข้อความสีแดงต้องแก้ก่อนจึงจะจัดตารางได้ สีเหลืองเป็นคำเตือน จัดต่อได้</p>
+
         <h3 id="g-run">การจัดตาราง</h3>
         <ul>
           <li><strong>เริ่ม</strong> เริ่มจัดตารางด้วยข้อมูลปัจจุบัน</li>
@@ -316,12 +355,25 @@
           <li><strong>เปิดดูผล</strong> ไปหน้าผลลัพธ์</li>
         </ul>
         <p>ระบบวางวิชาที่ล็อกเวลาไว้ก่อน (เช่น ลูกเสือ) แล้วจึงวางวิชาที่จัดยาก จากนั้นปรับย้ายคาบซ้ำหลายรอบจนไม่เหลือการละเมิด หรือจนครบเวลาที่กำหนด</p>
+        <h4>Seed และการทดสอบซ้ำ</h4>
+        <p>การจัดตารางใช้การสุ่ม ทุกรอบจะแสดงเลข seed ที่ใช้ ถ้าใส่ seed เดิมในช่อง Seed แล้วกด เริ่ม กับข้อมูลชุดเดิม จะได้ตารางเดิมทุกครั้งทุกเครื่อง ใช้ยืนยันผลหรือเทียบผลระหว่างรอบได้ ส่วนปุ่ม ลองใหม่ จะสุ่ม seed ใหม่เสมอ</p>
+
+        <h3 id="g-priority">ปัจจัยและลำดับความสำคัญ</h3>
+        <ol class="guide-steps">
+          <li><strong>เงื่อนไขบังคับ</strong> ห้ามชน: ครู กลุ่มเรียน และห้อง ใช้เวลาเดียวกันซ้ำไม่ได้ วิชาที่ล็อกเวลาต้องอยู่ตามเวลา ห้องต้องตรงประเภท ไม่วางคาบในเวลาพัก และไม่วางในช่วงที่ห้องใช้ไม่ได้</li>
+          <li><strong>เวลาเลิกเรียน</strong> พยายามไม่ให้เรียนเกิน 17.00 น.</li>
+          <li><strong>ความสะดวกของครู</strong> เลี่ยงช่วงที่ครูแจ้งว่าไม่สะดวก</li>
+          <li><strong>ความต่อเนื่อง</strong> วิชาเดียวกันเรียนติดกันในวันเดียว ครูแผนกที่กำหนดมีสอนทุกวัน และทุกกลุ่มเริ่มเรียนคาบแรกทุกวัน</li>
+        </ol>
+        <p>ข้อ 1 มีน้ำหนักสูงสุด ระบบจะไม่ยอมแลกข้อ 1 กับข้อที่เหลือ ส่วนข้อ 2-4 เป็นเงื่อนไข "ถ้าเป็นไปได้" ระบบจะลดการละเมิดให้น้อยที่สุด</p>
 
         <h3 id="g-result">ผลลัพธ์และการส่งออก</h3>
         <ul>
           <li>ตารางสอนครู 1 คน ต่อ 1 ตาราง แสดงวัน เวลา คาบ ห้อง วิชา และกลุ่มเรียน</li>
           <li>ตารางเรียน 1 กลุ่ม ต่อ 1 ตาราง แสดงวิชา ครูผู้สอน และห้อง</li>
           <li>ตารางการใช้ห้อง 1 ห้อง ต่อ 1 ตาราง แสดงวิชา ครูผู้สอน และกลุ่มเรียน</li>
+          <li>ช่องค้นหาใช้หาตารางจากชื่อครู กลุ่ม ห้อง หรือรายวิชา ช่องที่ตรงจะมีกรอบสีเหลือง เลือกวันเพื่อดูเฉพาะวันนั้นได้</li>
+          <li>แดชบอร์ดสรุปแสดงคาบที่จัดแล้วและที่ยังไม่ได้จัด จำนวนครั้งที่ชนกัน อัตราการใช้ห้อง และภาระสอนรายครู</li>
           <li>ปุ่มบนการ์ดแต่ละใบส่งออกเฉพาะตารางนั้น ปุ่มส่งออกทั้งหมดด้านบนส่งออกหลายตารางในไฟล์เดียว (PDF หนึ่งหน้าต่อหนึ่งตาราง, Excel หนึ่งชีตต่อหนึ่งตาราง)</li>
         </ul>
 
@@ -329,29 +381,9 @@
         <p>ผลตรวจแสดงทุกข้อว่า ละเมิด ใช่ หรือ ไม่ และจำนวนครั้ง แบ่งเป็นเงื่อนไขบังคับ และเงื่อนไขที่ "ถ้าเป็นไปได้" กดที่แถวเพื่อดูรายละเอียดตำแหน่งที่ละเมิด</p>
 
         <h3 id="g-db">ฐานข้อมูล</h3>
-        <p>เมื่อตั้งค่า Supabase แล้ว ระบบบันทึกชุดข้อมูลและผลการจัดตารางไว้บนฐานข้อมูล ถ้ายังไม่ตั้งค่า ข้อมูลจะเก็บไว้ในเบราว์เซอร์เครื่องนี้ กดปุ่มฐานข้อมูลที่มุมขวาบนเพื่อตั้งค่า</p>
+        <p>เมื่อตั้งค่า Supabase แล้ว ระบบบันทึกชุดข้อมูลและผลการจัดตารางไว้บนฐานข้อมูล ตั้งค่าได้ในไฟล์ <code>js/config.js</code> ถ้ายังไม่ตั้งค่า ข้อมูลจะเก็บไว้ในเบราว์เซอร์เครื่องนี้ ใช้งานได้ครบทุกอย่างเหมือนกัน</p>
       </article>
     </div>
-  </dialog>
-
-  <!-- ===================== ตั้งค่าฐานข้อมูล ===================== -->
-  <dialog class="modal modal-sm" id="dbModal" aria-labelledby="dbTitle">
-    <form method="dialog" id="dbForm">
-      <div class="modal-head">
-        <h2 id="dbTitle">เชื่อมต่อฐานข้อมูล Supabase</h2>
-        <button type="button" class="icon-btn" data-close aria-label="ปิด"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-      </div>
-      <div class="modal-body">
-        <p class="hint">ใส่ค่าจาก Supabase เมนู Project Settings แล้วเลือก API ค่าที่ใส่จะเก็บในเบราว์เซอร์นี้ (หรือกำหนดไว้ในไฟล์ js/config.js)</p>
-        <label class="field"><span>Project URL</span><input type="url" id="sbUrl" placeholder="https://xxxx.supabase.co"></label>
-        <label class="field"><span>anon public key</span><input type="text" id="sbKey" placeholder="eyJhbGciOi..."></label>
-        <p class="db-msg" id="dbMsg" aria-live="polite"></p>
-      </div>
-      <div class="modal-foot">
-        <button type="button" class="btn btn-ghost" id="dbDisconnect">ใช้การเก็บในเครื่อง</button>
-        <button type="button" class="btn btn-primary" id="dbConnect">ทดสอบและเชื่อมต่อ</button>
-      </div>
-    </form>
   </dialog>
 
   <div class="toasts" id="toasts" aria-live="assertive"></div>
