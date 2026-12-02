@@ -26,19 +26,42 @@
 
   async function connect(url, key) {
     lastError = '';
+    url = String(url || '').trim().replace(/\/(rest\/v1)?\/?$/, '');
+    key = String(key || '').trim();
     if (!url || !key) { client = null; mode = 'local'; return { ok: false, local: true }; }
     try {
       const sb = await libs.supabase();
       const c = sb.createClient(url, key, { auth: { persistSession: false } });
-      const { error } = await c.from('datasets').select('id', { head: true, count: 'exact' }).limit(1);
+      // ไม่ใช้ head:true เพราะถ้าผิดพลาดจะไม่มีข้อความบอกสาเหตุ
+      const { error } = await c.from('datasets').select('id').limit(1);
       if (error) throw error;
       client = c; mode = 'supabase';
       return { ok: true };
     } catch (e) {
       client = null; mode = 'local';
-      lastError = e && e.message ? e.message : String(e);
+      lastError = explain(e);
       return { ok: false, error: lastError };
     }
+  }
+
+  /** แปลงข้อผิดพลาดจาก Supabase เป็นข้อความที่อ่านเข้าใจ */
+  function explain(e) {
+    if (!e) return 'ไม่ทราบสาเหตุ';
+    const code = String(e.code || ''), msg = String(e.message || e.error_description || e.hint || '');
+    const all = (code + ' ' + msg + ' ' + (e.details || '')).toLowerCase();
+    if (code === '42P01' || code === 'PGRST205' || /does not exist|could not find the table|schema cache/.test(all))
+      return 'ยังไม่มีตาราง datasets/schedules ในฐานข้อมูล ให้เปิด SQL Editor ใน Supabase แล้วรันไฟล์ supabase/schema.sql';
+    if (code === '42501' || /permission denied|row-level security/.test(all))
+      return 'ไม่มีสิทธิ์อ่านตาราง ให้รันไฟล์ supabase/schema.sql ซ้ำเพื่อสร้างสิทธิ์ (policy)';
+    if (/invalid api key|jwt|401|no api key/.test(all) || e.status === 401)
+      return 'anon public key ไม่ถูกต้อง คัดลอกใหม่จาก Project Settings > API';
+    if (/failed to fetch|networkerror|load failed|enotfound/.test(all))
+      return 'ติดต่อ Project URL ไม่ได้ ตรวจสอบ URL (ต้องเป็น https://xxxx.supabase.co) หรือโปรเจกต์ถูกพักไว้ (Paused)';
+    if (/โหลดไลบรารี/.test(msg)) return msg;
+    if (msg) return msg + (code ? ' (' + code + ')' : '');
+    if (e.status) return 'เซิร์ฟเวอร์ตอบกลับรหัส ' + e.status + (e.status === 404 ? ' ยังไม่มีตาราง ให้รันไฟล์ supabase/schema.sql' : '');
+    try { const j = JSON.stringify(e); if (j && j !== '{}') return j; } catch (x) { /* ไม่ต้องทำอะไร */ }
+    return String(e);
   }
 
   async function init() {

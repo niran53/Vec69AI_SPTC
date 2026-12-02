@@ -672,7 +672,7 @@
         updateDbPill(); refreshSavedDatasets(); refreshHistory();
         setTimeout(() => dbm.close(), 700);
       } else {
-        $('#dbMsg').textContent = 'เชื่อมต่อไม่สำเร็จ: ' + (r.error || '') + ' (ตรวจสอบว่ารัน supabase/schema.sql แล้ว)';
+        $('#dbMsg').textContent = 'เชื่อมต่อไม่สำเร็จ: ' + (r.error || '');
         $('#dbMsg').className = 'db-msg bad';
         updateDbPill();
       }
