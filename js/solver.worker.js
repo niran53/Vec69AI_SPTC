@@ -476,10 +476,10 @@ function solve(model, opt, report) {
   const movable = () => blocks.filter(b => !b.fixed);
 
   // ย้ายบล็อก (หรือสลับกับบล็อกที่ชน)
-  function tryRelocate(b, temp) {
+  function tryRelocate(b, temp, forced) {
     const oldS = bStart[b.id], oldR = bRoom[b.id];
-    const s = b.starts[rint(b.starts.length)];
-    if (oldS >= 0 && s === oldS) return false;
+    const s = forced === undefined ? b.starts[rint(b.starts.length)] : forced;
+    if ((oldS >= 0 && s === oldS) || b.starts.indexOf(s) < 0) return false;
     const tl = teacherList(b);
     if (!unavOk(tl, s, b.len)) return false;
     // หาบล็อกที่ชน
@@ -538,11 +538,11 @@ function solve(model, opt, report) {
   }
 
   // ย้ายแบบดันออก (ejection): ย้าย b ไปตำแหน่งใหม่ แล้วหาที่ใหม่ให้บล็อกที่ถูกดันออก
-  function tryEject(b, temp) {
+  function tryEject(b, temp, forced) {
     const oldS = bStart[b.id], oldR = bRoom[b.id];
     if (oldS < 0) return false;
-    const s = b.starts[rint(b.starts.length)];
-    if (s === oldS) return false;
+    const s = forced === undefined ? b.starts[rint(b.starts.length)] : forced;
+    if (s === oldS || b.starts.indexOf(s) < 0) return false;
     const tl = teacherList(b);
     if (!unavOk(tl, s, b.len)) return false;
     const room = b.rooms[rint(b.rooms.length)];
@@ -554,7 +554,7 @@ function solve(model, opt, report) {
       for (const t of tl) { const o = tOcc[t * S + x]; if (o >= 0 && o !== b.id) conf.add(o); }
       const o = rOcc[room * S + x]; if (o >= 0 && o !== b.id) conf.add(o);
     }
-    if (!conf.size || conf.size > 2) return false;
+    if (!conf.size || conf.size > 3) return false;
     const ej = Array.from(conf).map(id => blocks[id]);
     if (ej.some(e => e.fixed)) return false;
     const orig = [[b, oldS, oldR]].concat(ej.map(e => [e, bStart[e.id], bRoom[e.id]]));
@@ -591,6 +591,51 @@ function solve(model, opt, report) {
     orig.forEach(([x, xs, xr]) => place(x, xs, xr));
     restoreAff();
     return false;
+  }
+
+  /* ---------- การย้ายแบบเจาะจงจุดที่ยังละเมิด ---------- */
+
+  // ครูที่ต้องสอนทุกวัน แต่ยังว่างบางวัน: ดึงบล็อกของครูคนนั้นมาลงวันที่ขาด
+  function tryRepairDaily(temp) {
+    const miss = [];
+    for (let t = 0; t < T; t++) {
+      if (!daily[t]) continue;
+      for (let d = 0; d < D; d++) if (tdViol[t * D + d] >= WEIGHT.DAILY) miss.push(t * D + d);
+    }
+    if (!miss.length) return false;
+    const k = miss[rint(miss.length)];
+    const t = Math.floor(k / D), d = k % D;
+    const owned = [];
+    for (const b of blocks) {
+      if (b.fixed || bStart[b.id] < 0) continue;
+      if (teacherList(b).indexOf(t) >= 0) owned.push(b);
+    }
+    if (!owned.length) return false;
+    const b = owned[rint(owned.length)];
+    const slots = b.starts.filter(x => Math.floor(x / P) === d);
+    if (!slots.length) return false;
+    const s = slots[rint(slots.length)];
+    return tryRelocate(b, temp, s) || tryEject(b, temp, s);
+  }
+
+  // กลุ่มเรียนที่ยังไม่มีเรียนคาบแรกของวัน: ดึงบล็อกของกลุ่มนั้นมาลงคาบแรก
+  function tryRepairFirst(temp) {
+    const miss = [];
+    for (let g = 0; g < G; g++) for (let d = 0; d < D; d++) {
+      if (gOcc[g * S + d * P + firstIdx] < 0) miss.push(g * D + d);
+    }
+    if (!miss.length) return false;
+    const k = miss[rint(miss.length)];
+    const g = Math.floor(k / D), d = k % D;
+    const owned = [];
+    for (const b of blocks) {
+      if (b.fixed || bStart[b.id] < 0) continue;
+      if (b.groups.indexOf(g) >= 0) owned.push(b);
+    }
+    if (!owned.length) return false;
+    const b = owned[rint(owned.length)];
+    const s = d * P + firstIdx;
+    return tryRelocate(b, temp, s) || tryEject(b, temp, s);
   }
 
   // เปลี่ยนครูของวิชา (ทุกบล็อกของกลุ่มนั้น)
@@ -744,6 +789,10 @@ function solve(model, opt, report) {
       if (r < 0.03) {
         const ul = unplacedList();
         if (ul.length) { const b = ul[rint(ul.length)]; if (!tryInsert(b)) b.tries = (b.tries || 0) + 1; }
+      } else if (r < 0.15) {
+        tryRepairDaily(temp);
+      } else if (r < 0.27) {
+        tryRepairFirst(temp);
       } else if (r < 0.62) {
         if (mv.length) { const b = mv[rint(mv.length)]; if (bStart[b.id] >= 0) tryRelocate(b, temp); }
       } else if (r < 0.75) {

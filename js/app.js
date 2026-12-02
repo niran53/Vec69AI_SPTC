@@ -136,7 +136,7 @@
         <span class="file-type">${esc(f.ext)}</span>
         <span><span class="file-name">${esc(f.name)}</span><br><span class="file-meta">${esc(f.note)}</span></span>
         <span class="file-state ${f.state}">${f.state === 'ok' ? 'สำเร็จ' : f.state === 'bad' ? 'มีปัญหา' : 'กำลังอ่าน'}</span>
-        ${f.text ? `<details class="raw-text"><summary>ดูข้อความที่อ่านได้จาก PDF</summary><pre>${esc(f.text)}</pre></details>` : ''}
+        ${f.text ? `<details class="raw-text"><summary>ดูข้อความที่อ่านได้จากไฟล์</summary><pre>${esc(f.text)}</pre></details>` : ''}
       </li>`).join('');
   }
 

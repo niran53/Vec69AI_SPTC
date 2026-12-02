@@ -26,7 +26,9 @@
   /* ---------------- ข้อความ ---------------- */
   function clean(v) {
     if (v === null || v === undefined) return '';
-    return String(v).replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+    let s = String(v).replace(/ /g, ' ');
+    try { s = s.normalize('NFC'); } catch (e) { /* เบราว์เซอร์เก่า */ }
+    return s.replace(/\s+/g, ' ').trim();
   }
   function isBlank(v) {
     const s = clean(v);
@@ -37,6 +39,11 @@
   }
   function normKey(v) {
     return clean(v).replace(/\s+/g, '').toLowerCase();
+  }
+  /* บาง PDF วางสระ/วรรณยุกต์ไทยสลับที่ (เช่น "สามัญ" -> "สามญั")
+     จึงเทียบข้อความสำรองอีกชั้นโดยตัดเครื่องหมายเหล่านี้ออก */
+  function fold(v) {
+    return normKey(v).replace(/[ัิ-ฺ็-๎]/g, '');
   }
 
   /* ---------------- เวลา ---------------- */
@@ -153,75 +160,206 @@
 
   function defaultDailyDepartments(teachers) {
     const set = new Set();
+    const skip = ['สามัญ', 'สัมพันธ์', 'พื้นฐาน'].map(fold);
     for (const t of teachers) {
       const d = deptOf(t);
-      if (d && !/สามัญ|สัมพันธ์/.test(d)) set.add(d);
+      if (d && !skip.some(x => fold(d).includes(x))) set.add(d);
     }
     return Array.from(set);
   }
 
   /* ---------------- จับคู่ห้อง ---------------- */
   function roomMatches(spec, room) {
-    const s = normKey(spec).replace(/\(.*?\)/g, '').replace(/เรียนรวม|รวม$/g, '');
-    if (!s) return false;
-    const type = normKey(room.type), name = normKey(room.name);
-    if (s === type || s === name) return true;
-    if (type && (type.includes(s) || s.includes(type))) return true;
-    if (name && (name === s || name.startsWith(s))) return true;
+    const base = clean(spec).replace(/\(.*?\)/g, '').replace(/เรียนรวม|รวม$/g, '');
+    if (!clean(base)) return false;
+    const pairs = [[normKey(base), normKey(room.type), normKey(room.name)], [fold(base), fold(room.type), fold(room.name)]];
+    for (const [s, type, name] of pairs) {
+      if (!s) continue;
+      if (s === type || s === name) return true;
+      if (type && (type.includes(s) || s.includes(type))) return true;
+      if (name && (name === s || name.startsWith(s))) return true;
+    }
     return false;
   }
 
   /* ---------------- จับคู่ครู ---------------- */
+
+  /** เทียบชื่อแบบปลอดภัยกับเลขท้ายชื่อ: "คอม1" ต้องไม่ไปตรงกับ "คอม10" */
+  function nameHit(long, short) {
+    if (!short || short.length < 2 || !long.includes(short)) return false;
+    let from = 0, i;
+    while ((i = long.indexOf(short, from)) >= 0) {
+      const before = long[i - 1] || '', after = long[i + short.length] || '';
+      const headDigit = /\d/.test(short[0]), tailDigit = /\d/.test(short[short.length - 1]);
+      if (!(tailDigit && /\d/.test(after)) && !(headDigit && /\d/.test(before))) return true;
+      from = i + 1;
+    }
+    return false;
+  }
+
+  function findTeacher(name, teachers) {
+    const k = normName(name);
+    if (!k) return -1;
+    let idx = teachers.findIndex(t => normName(t.name) === k);
+    if (idx >= 0) return idx;
+    const kf = fold(k);
+    idx = teachers.findIndex(t => fold(normName(t.name)) === kf);
+    if (idx >= 0) return idx;
+    idx = teachers.findIndex(t => {
+      const tn = normName(t.name);
+      return tn && (nameHit(tn, k) || nameHit(k, tn));
+    });
+    if (idx >= 0) return idx;
+    return teachers.findIndex(t => {
+      const tn = fold(normName(t.name));
+      return tn && (nameHit(tn, kf) || nameHit(kf, tn));
+    });
+  }
+
+  /** ขยายช่วงชื่อครู เช่น "ครูคอม1-3" หรือ "ครูคอม1-ครูคอม3" */
+  function expandRange(token) {
+    const s = clean(token);
+    const build = (prefix, a, b) => {
+      if (!prefix || b < a || b - a > 80) return null;
+      const out = [];
+      for (let i = a; i <= b; i++) out.push(prefix + i);
+      return out;
+    };
+    let m = s.match(/^(.*?\D)(\d+)\s*[-–—ถึง]+\s*(\d+)$/);
+    if (m) return build(m[1], +m[2], +m[3]);
+    m = s.match(/^(.*?\D)(\d+)\s*[-–—ถึง]+\s*(.*?\D)(\d+)$/);
+    if (m && normKey(m[1]) === normKey(m[3])) return build(m[1], +m[2], +m[4]);
+    return null;
+  }
+
+  const ANY_WORD = /คนใดก็ได้|ใครก็ได้|คนไหนก็ได้|ท่านใดก็ได้|ทุกคน|คนใดคนหนึ่ง|\bany\b/i;
+
+  /**
+   * แปลงข้อความ "ครูที่สอนได้" เป็นรายชื่อครู
+   * รองรับ: ชื่อเดี่ยว / "ก หรือ ข" / "ครูคอม1-3 คนใดก็ได้" / "ครูแผนกคอมพิวเตอร์คนใดก็ได้" / "ครูที่ปรึกษา"
+   * คืนค่า { ids, advisor, unknown, any, deptMiss }
+   */
   function resolveTeacherSpec(spec, subjectName, teachers, groupAdvisorId) {
-    // คืนค่า {ids:[], advisor:bool, unknown:[]}
     const raw = clean(spec);
-    const res = { ids: [], advisor: false, unknown: [], any: false };
+    const res = { ids: [], advisor: false, unknown: [], any: false, deptMiss: '' };
+    const push = (i) => { if (i >= 0 && res.ids.indexOf(i) < 0) res.ids.push(i); };
+
     if (isBlank(raw)) {
-      // ใช้ข้อมูล "วิชาที่สอน" ของครู
+      // ไม่ได้ระบุครู: ใช้คอลัมน์ "วิชาที่สอน" ของครูแทน
       const sn = normKey(subjectName);
       teachers.forEach((t, i) => {
         const subs = clean(t.subjects).split(/[,;\/|]|และ/).map(normKey).filter(Boolean);
-        if (subs.some(x => x === sn || sn.includes(x) || x.includes(sn))) res.ids.push(i);
+        if (subs.some(x => x === sn || (x.length >= 3 && sn.includes(x)) || (sn.length >= 3 && x.includes(sn)))) push(i);
       });
       return res;
     }
     if (/ที่ปรึกษา/.test(raw)) {
       res.advisor = true;
-      if (groupAdvisorId !== null && groupAdvisorId !== undefined) res.ids.push(groupAdvisorId);
+      if (groupAdvisorId !== null && groupAdvisorId !== undefined) push(groupAdvisorId);
       return res;
     }
-    if (/คนใดก็ได้|ใครก็ได้|ทุกคน|คนไหนก็ได้|any/i.test(raw)) {
-      res.any = true;
-      const m = raw.match(/แผนก(?:วิชา)?\s*([^\s]+?)(?:คนใดก็ได้|ใครก็ได้|ทุกคน|คนไหนก็ได้|$|\s)/);
-      const dept = m ? normKey(m[1]) : '';
+
+    const isAny = ANY_WORD.test(raw);
+    if (isAny) res.any = true;
+    const body = clean(raw.replace(new RegExp(ANY_WORD.source, 'gi'), ' '));
+
+    // รูปแบบแผนก เช่น "ครูแผนกวิชาคอมพิวเตอร์"
+    const dm = body.match(/^(?:ครู)?\s*แผนก(?:วิชา)?\s*(.+)$/);
+    if (dm) {
+      const dept = normKey(dm[1]), deptF = fold(dm[1]);
       teachers.forEach((t, i) => {
-        const d = normKey(deptOf(t));
-        if (!dept || (d && (d.includes(dept) || dept.includes(d)))) res.ids.push(i);
+        const d = normKey(deptOf(t)), df = fold(deptOf(t));
+        if ((d && (d.includes(dept) || dept.includes(d))) || (df && deptF && (df.includes(deptF) || deptF.includes(df)))) push(i);
       });
+      if (res.ids.length) return res;
+      res.deptMiss = clean(dm[1]);
+      teachers.forEach((t, i) => push(i));   // ไม่พบแผนกนี้: อนุญาตครูคนใดก็ได้ แล้วเตือนผู้ใช้
       return res;
     }
-    const names = raw.split(/\s+หรือ\s+|หรือ|,|\/|;|\||\s+และ\s+|\bor\b/i).map(clean).filter(Boolean);
-    for (const n of names) {
-      const k = normName(n);
-      let idx = teachers.findIndex(t => normName(t.name) === k);
-      if (idx < 0) idx = teachers.findIndex(t => { const tn = normName(t.name); return tn && (tn.includes(k) || k.includes(tn)); });
-      if (idx >= 0) { if (!res.ids.includes(idx)) res.ids.push(idx); }
-      else res.unknown.push(n);
-    }
+
+    // รายชื่อครู (รองรับช่วงตัวเลข)
+    const tokens = body.split(/\s+หรือ\s+|หรือ|,|;|\||\s+และ\s+|\bor\b/i).map(clean).filter(Boolean);
+    tokens.forEach(tok => {
+      const names = expandRange(tok) || [tok];
+      let hit = false;
+      names.forEach(n => { const i = findTeacher(n, teachers); if (i >= 0) { hit = true; push(i); } });
+      if (!hit) {
+        // เผื่อเขียนคั่นด้วย / เช่น "ครูก/ครูข"
+        const alt = tok.split('/').map(clean).filter(Boolean);
+        if (alt.length > 1) alt.forEach(n => { const i = findTeacher(n, teachers); if (i >= 0) { hit = true; push(i); } });
+      }
+      if (!hit) res.unknown.push(tok);
+    });
+    if (!res.ids.length && isAny && !res.unknown.length) teachers.forEach((t, i) => push(i));
     return res;
   }
 
   /* ---------------- กลุ่มเรียนที่ใช้รายวิชา ---------------- */
-  function resolveSubjectGroups(spec, groups) {
-    if (isBlank(spec) || /ทุกกลุ่ม|ทุกห้อง|ทั้งหมด|all/i.test(clean(spec))) return groups.map((_, i) => i);
-    const toks = clean(spec).split(/[,;|]|\s+และ\s+/).map(normKey).filter(Boolean);
-    const ids = [];
-    groups.forEach((g, i) => {
-      const n = normKey(g.name), lv = normKey(g.level), dp = normKey(g.department);
-      const prefixOk = (t) => n.startsWith(t) && !(/\d/.test(t[t.length - 1]) && /\d/.test(n[t.length] || ''));
-      if (toks.some(t => n === t || prefixOk(t) || (lv && lv === t) || (dp && dp === t))) ids.push(i);
-    });
-    return ids;
+
+  /** ระดับชั้นของกลุ่ม: "ปวช.1/2" -> "ปวช.1" */
+  function levelOfGroup(g) {
+    const n = clean(g.name);
+    const i = n.indexOf('/');
+    return i > 0 ? clean(n.slice(0, i)) : clean(g.level || '');
+  }
+
+  /** ค้นข้อความแบบระวังเลขติดกัน: "ปวช.1" ต้องไม่ไปตรงกับ "ปวช.11" หรือ "ปวช.1/2" */
+  function tokenIn(hay, needle) {
+    if (!needle || needle.length < 2) return false;
+    if (!hay.includes(needle)) {
+      const hf = fold(hay), nf = fold(needle);
+      return hf !== hay || nf !== needle ? tokenIn(hf, nf) : false;
+    }
+    let from = 0, i;
+    while ((i = hay.indexOf(needle, from)) >= 0) {
+      const before = hay[i - 1] || '', after = hay[i + needle.length] || '';
+      const tailDigit = /\d/.test(needle[needle.length - 1]);
+      const okAfter = !(tailDigit && /[\d/]/.test(after));
+      const okBefore = !/\d/.test(before);
+      if (okAfter && okBefore) return true;
+      from = i + 1;
+    }
+    return false;
+  }
+
+  /**
+   * หากลุ่มเรียนของรายวิชา
+   * 1) ใช้คอลัมน์ "กลุ่มเรียน" ถ้ามี
+   * 2) ถ้าไม่มี ให้ดูจากชื่อวิชา เช่น "การเขียนโปรแกรม ปวช.1" -> ทุกกลุ่มระดับ ปวช.1
+   * 3) ถ้ายังไม่พบ ถือว่าใช้กับทุกกลุ่ม
+   */
+  function resolveSubjectGroups(spec, groups, subjectName) {
+    const all = groups.map((_, i) => i);
+    const s = clean(spec);
+    if (!isBlank(s) && !/ทุกกลุ่ม|ทุกห้อง|ทั้งหมด|all/i.test(s)) {
+      const toks = s.split(/[,;|]|\s+และ\s+/).map(normKey).filter(Boolean);
+      const ids = [];
+      groups.forEach((g, i) => {
+        const n = normKey(g.name), lv = normKey(levelOfGroup(g)), dp = normKey(g.department);
+        const prefixOk = (t) => n.startsWith(t) && !(/\d/.test(t[t.length - 1]) && /[\d]/.test(n[t.length] || ''));
+        if (toks.some(t => n === t || prefixOk(t) || (lv && lv === t) || (dp && dp === t))) ids.push(i);
+      });
+      if (ids.length) return ids;
+    }
+    const sn = normKey(subjectName);
+    if (sn) {
+      // ชื่อกลุ่มเต็มอยู่ในชื่อวิชา เช่น "โฮมรูม ปวช.1/1"
+      const byName = [];
+      groups.forEach((g, i) => { if (tokenIn(sn, normKey(g.name))) byName.push(i); });
+      if (byName.length) return byName;
+      // ระดับชั้นอยู่ในชื่อวิชา เช่น "การเขียนโปรแกรม ปวช.1"
+      const levels = {};
+      groups.forEach((g, i) => {
+        const lv = normKey(levelOfGroup(g));
+        if (lv) (levels[lv] = levels[lv] || []).push(i);
+      });
+      let best = null;
+      Object.keys(levels).forEach(lv => {
+        if (tokenIn(sn, lv) && (!best || lv.length > best.lv.length)) best = { lv, ids: levels[lv] };
+      });
+      if (best && best.ids.length < groups.length) return best.ids;
+    }
+    return all;
   }
 
   function toInt(v) {
@@ -235,8 +373,8 @@
 
   function sizeLabel(ds) {
     const g = (ds.groups || []).length, t = (ds.teachers || []).length, s = (ds.subjects || []).length;
-    if (g <= 3 && t <= 8 && s <= 15) return 'เล็ก';
-    if (g <= 10 && t <= 25 && s <= 40) return 'กลาง';
+    if (g <= 3 && t <= 8 && s <= 16) return 'เล็ก';
+    if (g <= 6 && t <= 12 && s <= 28) return 'กลาง';
     return 'ใหญ่';
   }
 
@@ -273,7 +411,7 @@
         subjectsText: clean(t.subjects),
         unavailText: isBlank(t.unavailable) ? '' : clean(t.unavailable),
         unavail: windowsToSlots(w.windows, periods, D),
-        daily: !!dept && dailyDepts.some(d => normKey(d) === normKey(dept) || normKey(dept).includes(normKey(d)))
+        daily: !!dept && dailyDepts.some(d => normKey(d) === normKey(dept) || normKey(dept).includes(normKey(d)) || (fold(d) && fold(dept).includes(fold(d))))
       };
     });
 
@@ -320,7 +458,7 @@
       }
       const n = fixedSlots ? fixedSlots.length : periodsN;
       if (!n) { errors.push(`รายวิชา "${name}" ไม่ได้ระบุจำนวนคาบ`); }
-      const groupIds = resolveSubjectGroups(s.groups, groups);
+      const groupIds = resolveSubjectGroups(s.groups, groups, name);
       if (!groupIds.length) warnings.push(`รายวิชา "${name}" ไม่ตรงกับกลุ่มเรียนใด (คอลัมน์กลุ่มเรียน: "${clean(s.groups)}")`);
       const advisorOnly = /ที่ปรึกษา/.test(clean(s.teachers));
       const subj = {
@@ -334,6 +472,10 @@
       for (const gi of groupIds) {
         const r = resolveTeacherSpec(s.teachers, name, teacherLike, groups[gi].advisor);
         r.unknown.forEach(u => { if (!unknownReported.has(u)) { unknownReported.add(u); errors.push(`รายวิชา "${name}" ระบุครู "${u}" ซึ่งไม่มีในรายชื่อครู`); } });
+        if (r.deptMiss && !unknownReported.has('dept:' + r.deptMiss)) {
+          unknownReported.add('dept:' + r.deptMiss);
+          warnings.push(`รายวิชา "${name}" ระบุครูแผนก "${r.deptMiss}" แต่ไม่พบครูในแผนกนี้ ระบบจะให้ครูคนใดก็ได้สอนแทน`);
+        }
         if (!r.ids.length && !r.unknown.length) {
           if (r.advisor) errors.push(`กลุ่ม ${groups[gi].name} ไม่มีครูที่ปรึกษา จึงจัดวิชา "${name}" ไม่ได้`);
           else errors.push(`ไม่พบครูที่สอนวิชา "${name}" ได้`);
@@ -376,7 +518,8 @@
   const api = {
     DAY_NAMES, DEFAULT_SETTINGS, clean, isBlank, normName, normKey,
     parseTime, fmtTime, parseWindows, buildPeriods, windowsToSlots,
-    resolveTeacherSpec, roomMatches, compile, sizeLabel, defaultDailyDepartments, deptOf
+    resolveTeacherSpec, resolveSubjectGroups, expandRange, levelOfGroup,
+    roomMatches, compile, sizeLabel, defaultDailyDepartments, deptOf
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.TTModel = api;
