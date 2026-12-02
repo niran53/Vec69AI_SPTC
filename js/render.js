@@ -64,17 +64,24 @@
       return [subName, t ? t.name : '-', room ? room.name : ''];
     }
     const list = c.all && c.all.length ? c.all : [c.e];
-    const subNames = Array.from(new Set(list.map(e => { const sb = model.subjects[e.subjectId]; return sb.code ? `${sb.code} ${sb.name}` : sb.name; })));
     const mem = list.flatMap(e => e.members);
-    const ts = Array.from(new Set(mem.map(m => m.teacherId))).map(t => model.teachers[t] ? model.teachers[t].name : '-').join(', ');
-    const gs = mem.map(m => model.groups[m.groupId].name).join(', ');
-    // ย่อชื่อที่ต่างกันแค่ระดับชั้น เช่น "วิชาลูกเสือ ปวช.1, ปวช.2, ปวช.3"
+    const tNames = Array.from(new Set(mem.map(m => m.teacherId))).map(t => model.teachers[t] ? model.teachers[t].name : '-');
+    const gNames = mem.map(m => model.groups[m.groupId].name);
+    if (list.length === 1) return [subName, tNames.join(', '), gNames.join(', ')];
+    // หลายกิจกรรมพร้อมกัน (เช่น ลูกเสือทุกระดับที่สนาม): ย่อให้สั้นเท่าช่องอื่น รายละเอียดเต็มอยู่ใน tooltip และตารางสรุป
+    const subNames = Array.from(new Set(list.map(e => { const sb = model.subjects[e.subjectId]; return sb.code ? `${sb.code} ${sb.name}` : sb.name; })));
+    const lvRe = /^(.*?)\s*(ปวช|ปวส|ม)\.?\s*(\d+)(?:\/\d+)?$/;
+    const range = (nums) => { const u = Array.from(new Set(nums)).sort((x, y) => x - y); const contig = u.every((n, i) => i === 0 || n === u[i - 1] + 1); return u.length > 1 && contig ? `${u[0]}-${u[u.length - 1]}` : u.join(','); };
     let label = subNames.join(', ');
-    if (subNames.length > 1) {
-      const parts = subNames.map(n => { const m = n.match(/^(.*?)\s*((?:ปวช|ปวส|ม)\.?\s*\d+(?:\/\d+)?)$/); return m ? [m[1], m[2]] : null; });
-      if (parts.every(x => x && x[0] === parts[0][0])) label = parts[0][0] + ' ' + parts.map(x => x[1]).join(', ');
-    }
-    return [label, ts, gs];
+    const sp = subNames.map(n => n.match(lvRe));
+    if (sp.every(m => m && m[1] === sp[0][1] && m[2] === sp[0][2])) label = `${sp[0][1]} ${sp[0][2]}.${range(sp.map(m => +m[3]))}`;
+    const gp = gNames.map(n => n.match(/^(ปวช|ปวส|ม)\.?\s*(\d+)/));
+    const gLabel = gp.every(m => m && m[1] === gp[0][1]) ? `${gp[0][1]}.${range(gp.map(m => +m[2]))} (${gNames.length} กลุ่ม)` : `${gNames.length} กลุ่มเรียน`;
+    const allAdv = list.every(e => model.subjects[e.subjectId].advisorOnly);
+    const tLabel = `${allAdv ? 'ครูที่ปรึกษา' : 'ครู'} ${tNames.length} คน`;
+    const out = [label, tLabel, gLabel];
+    out.full = { subject: subNames.join(', '), teachers: tNames.join(', '), groups: gNames.join(', ') };
+    return out;
   }
 
   function grid(model, idx, view, id) {
@@ -183,7 +190,8 @@
         }
         if (c.type === 'empty') { h += `<td class="${c.late ? 'late-cell' : ''}"></td>`; return; }
         const [bg, bd] = colorOf(c.subjectId);
-        h += `<td colspan="${c.span}"><div class="slot" style="--c-bg:${bg};--c-bd:${bd}">` +
+        const tip = c.lines.full ? ` title="${esc(c.lines.full.subject + '\nครู: ' + c.lines.full.teachers + '\nกลุ่ม: ' + c.lines.full.groups)}"` : '';
+        h += `<td colspan="${c.span}"><div class="slot"${tip} style="--c-bg:${bg};--c-bd:${bd}">` +
           `<span class="s-sub">${esc(c.lines[0])}</span>` +
           (c.lines[1] ? `<span class="s-line">${esc(c.lines[1])}</span>` : '') +
           (c.lines[2] ? `<span class="s-line">${esc(c.lines[2])}</span>` : '') +

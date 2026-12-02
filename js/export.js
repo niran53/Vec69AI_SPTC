@@ -161,7 +161,7 @@
       const base = { day: r.day, start: first.start, end: last.end, periods: Array.from({ length: c.span }, (_, k) => model.periods[c.p + k].no), subject: c.lines[0] };
       if (g.view === 'teacher') Object.assign(base, { groups: c.lines[1], room: c.lines[2] });
       else if (g.view === 'group') Object.assign(base, { teacher: c.lines[1], room: c.lines[2] });
-      else Object.assign(base, { teachers: c.lines[1], groups: c.lines[2] });
+      else Object.assign(base, c.lines.full ? { subject: c.lines.full.subject, teachers: c.lines.full.teachers, groups: c.lines.full.groups } : { teachers: c.lines[1], groups: c.lines[2] });
       slots.push(base);
     }));
     return { type: g.view, name: g.name, title: g.title, totalPeriods: g.total, slots, summary: g.summary.rows.map(r => ({ subject: r[0], detail1: r[1], detail2: r[2], periods: r[3] })) };
